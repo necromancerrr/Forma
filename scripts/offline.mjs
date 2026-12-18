@@ -17,5 +17,5 @@ const script = '/*' + read('vendor/LICENSE') + '*/\nwindow.embeddedImages=' +
 const file = read('index.html')
   .replace('<link rel="stylesheet" href="style.css">', () => '<style>' + read('style.css') + '</style>')
   .replace('<script type="module" src="app.js"></script>', () => '<script>' + script + '</script>')
-fs.writeFileSync('Forma-V3.html',file)
-console.log('Built Forma-V3.html with ' + Object.keys(images).length + ' images')
+fs.writeFileSync('Forma-V4.html',file)
+console.log('Built Forma-V4.html with ' + Object.keys(images).length + ' images')

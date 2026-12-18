@@ -1,3 +1,4 @@
+import {softShadow} from './studio.js'
 import * as T from './vendor/three.module.min.js'
 import {sneaker} from './sneakers.js'
 import {watch,tickWatch} from './watches.js'
@@ -53,7 +54,8 @@ export function displayRoom(room){
   cloth.traverse(m=>{
    if(m.isMesh){m.userData.index=i;pickables.push(m)}
   })
-  rack.push({group,cloth,parts,base,over:0,i,slot,id})
+  const contact=parts.map(()=>softShadow(base,fine?1.79:3.55,fine?.79:1.61,fine?.54:.79))
+  rack.push({group,cloth,parts,contact,base,over:0,i,slot,id})
  }
  return {room,root,rig,rack,pickables}
 }
@@ -72,8 +74,9 @@ export function positionDisplay(o,{a,f,here,angle,tilt,enter,motion,open,clock})
  group.scale.setScalar(1+(.125*near-.27*(1-near))*(1-f))
  base.position.y=(fine?-1.67:-.75)-4*f
  base.visible=f<.84
- base.rotation.y=a+drop*2
- cloth.rotation.set((here?tilt*f:0)+(fine?-.055:.095)*(1-f),
+ base.rotation.y=0
+ o.contact[0].position.y=.014
+ cloth.rotation.set((here?tilt*f:0)+(fine?-.055:.012)*(1-f),
    (here?angle*f:0)+sin*.38+drop*(fine?Math.PI:tau)+motion*tau+over*.22,0,'YXZ')
  cloth.position.set(0,over*.035+pulse*.19,0)
  if(fine){
@@ -85,8 +88,11 @@ export function positionDisplay(o,{a,f,here,angle,tilt,enter,motion,open,clock})
  for(let j=0;j<2;j++){
   const shoe=parts[j],d=j?1:-1
   const s=f*(split*.81+.12)+pulse*.55
-  shoe.position.set(d*(.42+s*.36),-.72+.187*f+d*(s*.61+f*.061),-d*(.488+s*.24))
-  shoe.rotation.set(.11+d*s*.14,.48-d*(.11+s*.31),d*(.035+s*.32),'YXZ')
+  shoe.position.set(d*(.38+s*.36),-.733+.204*f+d*(s*.61+f*.061),-d*(.492+s*.24))
+  shoe.rotation.set(.011+d*s*.14,.48-d*(.11+s*.31),d*s*.32,'YXZ')
+  const shadow=o.contact[j]
+  shadow.position.set(shoe.position.x,.012,-d*.492)
+  shadow.rotation.order='YXZ';shadow.rotation.y=shoe.rotation.y+sin*.38
   shoe.rotation.x+=pulse*(j?1.45:-.94)
  }
 }

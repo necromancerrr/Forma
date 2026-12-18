@@ -23,16 +23,15 @@ test('Each garment has local textures and matching geometry', () => {
     const path = img(id,side)
     assert.ok(fs.existsSync('dist/'+path),path)
     if(id>=40)continue
-    const key=path.split('/').pop().split('.')[0]
-    const shape=shapes[key]
+    const shape=shapes['f'+id]
     assert.ok(shape?.w>0 && shape.h>0)
-    {
-      assert.equal(shape.rows.length,128)
-      for (const row of shape.rows) {
-        assert.equal(row.length%2,0)
-        assert.ok(row.every((x,i)=>x>=0 && x<=shape.columns && (!i || x>row[i-1])))
-      }
-    }
+    const samples=Buffer.from(shape.vertices,'base64')
+    assert.equal(samples.length%14,0)
+    const n=samples.length/14
+    assert.ok(n>900 && n<65536)
+    const tris=Buffer.from(shape.triangles,'base64')
+    assert.equal(tris.length%6,0)
+    for(let j=0;j<tris.length;j+=2)assert.ok(tris.readUInt16LE(j)<n)
   }
 })
 

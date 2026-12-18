@@ -54,6 +54,7 @@ function renderPage(next){
  setTour(false);clearTimeout(spinTimer)
  if(drawer.open)drawer.close()
  const was=page
+ if(next==='outfits'&&was==='outfits')return
  if(was==='store'||was==='designers')scroll=listing.scrollTop
  page=next
  document.body.dataset.page=next
@@ -64,15 +65,12 @@ function renderPage(next){
  if(was==='outfits'&&page!=='outfits')rail.look(null)
  if(page==='outfits'){
    zoomed=false
-   $('#outfits').replaceChildren()
    builder.render()
  }
  $('#studio').hidden=grid
  rail.pause(grid)
  if(page!=='product')rail.inspect(false)
- if(page==='outfits')rail.zoom(1)
  if(page!=='product')product.replaceChildren()
- if(page!=='outfits')$('#outfits').replaceChildren()
  $$('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===(next==='product'?lastPage:page)))
  if(grid){
   drawListing()
@@ -117,12 +115,13 @@ function openProduct(i){
  const p=items[i]
  if(page!=='product')lastPage=page
  const special=rail.feature&&detailActions(p)
+ const wind=rail.breeze&&!reduce.matches&&['Top','Bottom','Socks'].includes(part(p))&&!special
  const sizes=p.sizes,one=sizes.length===1
  size=one?sizes[0]:'';zoomed=false
  renderPage('product')
  rail.inspect(true,i)
  document.title='FORMA® — '+p.brand+' '+p.name
- product.innerHTML='<div class="inspectBar"><button class="playPiece" data-action="motion" aria-pressed="false">'+icon('play')+'<span>'+motionLabel(p)+'</span></button>'+(special?'<button class="playPiece feature" data-action="feature" aria-pressed="false">'+special[0]+'</button>':'')+'<button class="round" data-action="spin" aria-label="Turn garment around">'+icon('rotate')+'</button><button class="round" data-action="zoom" aria-label="Zoom in">'+icon('expand')+'</button></div>'+
+ product.innerHTML='<div class="inspectBar"><button class="playPiece" data-action="motion" aria-pressed="false">'+icon('play')+'<span>'+motionLabel(p)+'</span></button>'+(special?'<button class="playPiece feature" data-action="feature" aria-pressed="false">'+special[0]+'</button>':wind?'<button class="playPiece feature" data-action="wind">Breeze</button>':'')+'<button class="round" data-action="spin" aria-label="Turn garment around">'+icon('rotate')+'</button><button class="round" data-action="zoom" aria-label="Zoom in">'+icon('expand')+'</button></div>'+
  '<div class="detail"><div class="detailHead"><button data-action="back" class="icon" aria-label="Close details">'+icon('close')+'</button>'+like(i)+'</div>'+
  '<div class="detailBody"><h1>'+p.brand+'</h1><div class="row titleRow"><span>'+p.name+'</span><span>'+money(p.price)+'</span></div><p class="desc">'+p.description+'</p><div class="spec row"><span>'+p.color+'</span><span>'+p.fabric+'</span></div>'+
  (one?'<div class="oneSize">One size</div>':'<div class="row sizeHeader"><span id="sizeLabel">'+(p.category==='Socks'||p.room===3?'Select EU size':p.id>=36?'Waist (in)':'Select size')+'</span><button data-action="guide" class="inline">Size guide</button></div><div class="sizes" style="grid-template-columns:repeat('+Math.min(sizes.length,6)+',1fr)">'+sizes.map(s=>'<button data-size="'+s+'" aria-pressed="false">'+s+'</button>').join('')+'</div>')+
@@ -265,7 +264,7 @@ function feature(){
  rail.feature(open)
 }
 const actions={
- feature,style:()=>builder.style(selected),looks:()=>builder.savedPanel(),
+ feature,wind:()=>rail.breeze(),style:()=>builder.style(selected),looks:()=>builder.savedPanel(),
  sound:fx.toggleAudio,fullscreen:fx.fullscreen,skip:()=>intro.skip(),
  autoplay:()=>setTour(!tour),motion,
  next:()=>advance(1),prev:()=>advance(-1),view:()=>openProduct(selected),
@@ -308,7 +307,7 @@ drawer.addEventListener('click',e=>{
  if(e.target===drawer&&e.clientX<drawer.getBoundingClientRect().left)drawer.close()
 })
 document.addEventListener('keydown',e=>{
- if(drawer.open||e.ctrlKey||e.metaKey||e.altKey)return
+ if(drawer.open||e.ctrlKey||e.metaKey||e.altKey||e.target.type==='range')return
  if(page==='wardrobe'){
   if(e.key===' '&&e.target===document.body){e.preventDefault();setTour(!tour);return}
   setTour(false)
@@ -355,7 +354,7 @@ function fallback(){
    looking=!!ids
    board.hidden=!looking;stage.hidden=looking
    board.innerHTML=ids?ids.map(i=>'<img class="flat'+part(items[i])+'" src="'+items[i].src+'" alt="'+items[i].name+'">').join(''):''
-   board.style.setProperty('--k',1)
+   if(!ids)board.style.setProperty('--k',1)
  },intro(on){if(on)api.replay()},step(i){change(i);draw()},switchRoom(r,i){api.step(i);api.replay()},replay(){if(!reduce.matches)stage.animate([{transform:'translateY(-70%) scale(.82)',opacity:0},{transform:'none',opacity:1}],{duration:720,easing:'cubic-bezier(.2,.9,.3,1)'})},motion(on){if(!on||reduce.matches)return;images[selected].querySelector('img').animate([{transform:'rotateY(0)'},{transform:'translateY(-14%) rotateY(180deg)'},{transform:'rotateY(360deg)'}],{duration:2300})},inspect(open,i=selected){detail=open;zoom=1;back=false;api.step(i)},spin(){back=!back;if(looking)board.classList.toggle('reversed');else draw()},zoom(z){zoom=z;if(looking)board.style.setProperty('--k',z);else draw()}}
  stage.onpointerdown=e=>{startX=e.clientX;startY=e.clientY;moved=false}
  stage.onpointerup=e=>{

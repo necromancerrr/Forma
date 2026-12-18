@@ -34,14 +34,14 @@ for (const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844],[375,66
     }
     const rail=createRail(canvas,i=>sel=i,i=>opened=i,
       direction=>rail.switchRoom((items[sel].room+5+direction)%5),null,z=>zoom=z)
-    function settle(){
+    function settle(limit=250){
       let n=0
-      while(tick&&++n<250){
+      while(tick&&++n<limit){
         const draw=tick
         tick=null
         draw(time+=16.7)
       }
-      assert.ok(n<250,'Animation should settle')
+      assert.ok(n<limit,'Animation should settle')
     }
     function pointer(name,x,y,pointerId=1){
       const type='pointer'+name
@@ -123,7 +123,58 @@ for (const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844],[375,66
     const worn=new Set()
     scene.traverseVisible(m=>{if(m.userData.index!=null)worn.add(m.userData.index)})
     assert.deepEqual(worn,new Set([0,36,24,25,26,40,46]))
-    rail.look([14,41,48]);settle()
+    function figureBounds(){
+      const box=new T.Box3()
+      scene.traverseVisible(m=>{
+        if(!m.isMesh)return
+        const positions=m.geometry.attributes.position
+        assert.ok(positions.array.every(Number.isFinite),'Mannequin and garment coordinates must be finite')
+        if(m.userData.index==null)return
+        m.geometry.computeBoundingBox()
+        box.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld))
+      })
+      return box
+    }
+    rail.tailor({values:[155,87,97,96,97]});settle()
+    const small=figureBounds()
+    rail.tailor({values:[191,127,115,112,108],pose:'Stride'});settle()
+    const large=figureBounds()
+    assert.ok(large.max.y>small.max.y+.5)
+    assert.ok(large.max.x>small.max.x+.15)
+    assert.ok(Math.abs(large.min.y-small.min.y)<.06,'Soles stay grounded across heights')
+    rail.look([14,37,41,48]);settle()
+    let dress
+    scene.traverseVisible(m=>{
+      assert.notEqual(m.userData.index,37,'Dress hides bottoms')
+      if(m.userData.index===14)dress=m
+    })
+    rail.breeze()
+    for(let j=0;j<20;j++){const draw=tick;tick=null;draw(time+=16.7)}
+    const flow=dress.material.uniforms.chain.value
+    assert.equal(flow[0].length(),0,'Neckline stays attached')
+    assert.ok(flow[7].length()>.012,'Hem moves in the breeze')
+    settle()
+    assert.equal(flow[7].length(),0)
+    rail.walk();settle(355)
+    rail.front();settle()
+    if(width===1440){
+      // A deliberate hold pulls a patch. Releasing it must relax the
+      // highlight and leave the rest of the look and camera in place.
+      const clock=globalThis.performance
+      const centerX=(width-535)*.5/width
+      let at=1000
+      try{
+        globalThis.performance={now:()=>at}
+        pointer('down',centerX,.38)
+        at+=320
+        pointer('move',centerX+.06,.415)
+        settle()
+        assert.ok(dress.material.uniforms.pull.value.length()>.05)
+        pointer('up',centerX+.06,.415)
+        settle()
+        assert.equal(dress.material.uniforms.pull.value.length(),0)
+      }finally{globalThis.performance=clock}
+    }
     drag(.33,.42,.65,.4)
     rail.look(null);settle()
   })

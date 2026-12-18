@@ -13,49 +13,80 @@ export const timepieces = [
 
 const pi = Math.PI, tau = 2*pi
 const styles = [
-  [0xc0c8cf,0x77838d,0x143f67,0xe5f4ef,0xf2f9ff,0x244f72],
-  [0xe3ae68,0x9f6a3b,0xf9eac9,0x171929,0x154284,0x613628],
-  [0xeeb864,0xb07937,0x12634c,0xf1d8a0,0xf5efce,0xc38239],
+  [0xcbd1d5,0x505b65,0x133d62,0xe5f4ef,0xf2f9ff,0x244f72],
+  [0xffcd8c,0x935221,0xfff6e5,0x171929,0x154284,0x613628],
+  [0xf4c175,0x946324,0x104636,0xf1d8a0,0xf5efce,0xc38239],
   [0xc6c8ca,0x656971,0xeae9e3,0x15171a,0xf05b24,0x26292c],
-  [0xe9b796,0xbd8564,0x112143,0xf2dfba,0xecc284,0x192a43],
+  [0xf8b990,0xb36a45,0x111f37,0xf2dfba,0xecc284,0x192a43],
   [0x656974,0x353841,0x10141b,0xd3f4e4,0xff6a20,0xe8501a]
 ]
 
-// A small analytical studio reflection keeps polished edges visible under a
-// simple hemisphere light without loading a cubemap for every product view.
+// Let the studio environment illuminate every metal surface. Subtle directional
+// grain and grazing highlights are evaluated in model space, with no maps.
 function finish(color,kind='satin'){
-  const metallic=kind==='polish'||kind==='brush'
+  const polish=kind==='polish',brush=kind==='brush',metal=polish||brush
+  const glass=kind==='sapphire',leather=kind==='leather',burst=kind==='sunburst'
   const mat=new T.MeshStandardMaterial({
-    color, metalness:metallic?.44:.08,
-    roughness:kind==='polish'?.21:kind==='brush'?.43:kind==='leather'?.72:.52
+    color, metalness:polish?.93:brush?.82:burst?.24:.03,
+    roughness:polish?.14:brush?.34:glass?.055:leather?.51:burst?.33:.56,
+    envMapIntensity:metal?1.05:glass?.77:.72
   })
   mat.name=kind
-  if(!metallic&&kind!=='sunburst'&&kind!=='leather')return mat
+  if(glass){
+    mat.transparent=true
+    mat.opacity=.072
+    mat.depthWrite=false
+  }
+  if(!metal&&!glass&&!burst&&!leather)return mat
   mat.customProgramCacheKey=()=> 'forma-watch-'+kind
   mat.onBeforeCompile=shader=>{
     shader.vertexShader='varying vec3 watchLocal;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\nwatchLocal=position;')
-    const metal= `
-      vec3 wr=reflect(-normalize(vViewPosition),normal);
-      float a=wr.x*.69+wr.y*.57+wr.z*.37;
-      float strips=.72*smoothstep(.78,.98,cos(9.2*a+watchLocal.x*2.3))
-                  +.58*smoothstep(.67,.98,cos(13.1*wr.y-2.7+watchLocal.y*3.5));
-      float soft=.20+.17*cos(wr.x*7.+wr.z*2.+watchLocal.y*4.);
-      outgoingLight=outgoingLight*.83+diffuseColor.rgb*(soft+strips*${kind==='polish'?'1.2':'.48'});
+    const reflection=`
+      vec3 watchV=normalize(vViewPosition);
+      vec3 watchR=reflect(-watchV,normal);
+      vec3 watchP=watchLocal;
+      float watchX=dot(watchR,vec3(.9,-.36,.08))+.24*watchP.x;
     `
-    const burst=`
-      float a=atan(watchLocal.y,watchLocal.x+.00001);
-      vec3 wr=reflect(-normalize(vViewPosition),normal);
-      float sweep=cos(a*2.-wr.x*3.2+wr.y*2.8);
-      outgoingLight*=.84+.32*sweep+.04*sin(186.*a)+.06*cos(121.*a);
-      outgoingLight+=vec3(.09)*pow(max(0.,sweep),6.);
+    const satin=`
+      float streaks=1.-smoothstep(.001,.006,fwidth(watchP.x));
+      float filament=sin(1827.*watchP.x+sin(151.*watchP.y)*.3)*.09
+                    +sin(3389.*watchP.x+watchP.y*6.)*.065;
+      outgoingLight*=1.+filament*streaks;
     `
-    const grain=`
-      vec2 cell=floor(watchLocal.xy*295.);
-      outgoingLight*=.88+.22*fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.54);
+    const softboxes=`
+      float edgeLit=1.-smoothstep(.045,.108,abs(watchX+.26));
+      float fill=1.-smoothstep(.03,.31,abs(watchX-.26));
+      float top=1.-smoothstep(.03,.2,abs(watchR.y+.57+watchR.x*.4));
+      float band=1.-smoothstep(.01,.105,abs(watchX-.055));
+      outgoingLight*=1.-.18*band;
+      outgoingLight+=diffuseColor.rgb*(.044+.17*fill+.31*edgeLit+.22*top);
     `
+    const sun=`
+      float radius=length(watchP.xy);
+      float ray=atan(watchP.y,watchP.x+.00001);
+      float fade=1.-smoothstep(.002,.026,fwidth(ray));
+      float sweep=cos(ray*2.-watchR.x*3.2+watchR.y*2.8-.38);
+      outgoingLight*=.86+.38*sweep+fade*(.063*sin(ray*268.)+.048*cos(ray*537.));
+      outgoingLight+=vec3(.027,.036,.05)*pow(max(0.,sweep),6.);
+      outgoingLight*=1.-.41*smoothstep(.392,.504,radius);
+    `
+    const hide=`
+      vec2 cell=floor(watchP.xy*327.);
+      float grain=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.54);
+      float fold=abs(fract(watchP.y*6.7+.04*sin(watchP.x*28.)+.23)-.5);
+      float crease=1.-smoothstep(.004,.03,fold);
+      outgoingLight*=.86+.26*grain-.21*crease;
+    `
+    const crystal=`
+      float glint=1.-smoothstep(.015,.17,abs(watchX+.23));
+      float edge=pow(1.-max(0.,dot(watchV,normal)),3.);
+      diffuseColor.a=.022+.13*glint+.42*edge;
+      outgoingLight=mix(outgoingLight,vec3(.86,.94,1.),.5);
+    `
+    const surface=glass?crystal:burst?sun:leather?hide:softboxes+(brush?satin:'')
     shader.fragmentShader='varying vec3 watchLocal;\n'+shader.fragmentShader.replace(
-      '#include <opaque_fragment>',(metallic?metal:kind==='leather'?grain:burst)+'\n#include <opaque_fragment>')
+      '#include <opaque_fragment>',reflection+surface+'\n#include <opaque_fragment>')
   }
   return mat
 }
@@ -120,7 +151,7 @@ function atelier(root){
   }
   function cap(mat,pts,z,flip=false){
     const out=buffer(mat),base=out.p.length/3
-    for(const [x,y] of pts)vertex(out,x,y,z)
+    for(const [x,y,d=0] of pts)vertex(out,x,y,z+d)
     for(let i=1;i<pts.length-1;i++){
       if(flip)out.idx.push(base,base+i+1,base+i)
       else out.idx.push(base,base+i,base+i+1)
@@ -128,18 +159,27 @@ function atelier(root){
   }
   function strip(mat,lo,z0,hi,z1,smooth=false,closed=true){
     const out=buffer(mat),base=out.p.length/3,n=lo.length
-    if(smooth)for(let i=0;i<n;i++){
-      vertex(out,...lo[i],z0)
-      vertex(out,...hi[i],z1)
+    const pair=i=>{
+      const [x,y,d=0]=lo[i],[u,v,k=0]=hi[i]
+      vertex(out,x,y,z0+d)
+      vertex(out,u,v,z1+k)
     }
+    if(smooth)for(let i=0;i<n;i++)pair(i)
     for(let i=0;i<(closed?n:n-1);i++){
       const j=(i+1)%n
       const a=smooth?base+i*2:out.p.length/3,b=smooth?base+j*2:a+2
-      if(!smooth){
-        vertex(out,...lo[i],z0);vertex(out,...hi[i],z1)
-        vertex(out,...lo[j],z0);vertex(out,...hi[j],z1)
-      }
+      if(!smooth){pair(i);pair(j)}
       out.idx.push(a,b,b+1,a,b+1,a+1)
+    }
+  }
+  // Sweep a contoured cross section along a curved clasp, link or crystal.
+  // Sharing the vertices on adjacent ribs keeps the reflections continuous.
+  function sweep(mat,ribs,closed=false){
+    const out=buffer(mat),base=out.p.length/3,n=ribs[0].length
+    for(const rib of ribs)for(const point of rib)vertex(out,...point)
+    for(let i=0;i<ribs.length-1;i++)for(let j=0;j<(closed?n:n-1);j++){
+      const a=base+i*n+j,b=base+i*n+(j+1)%n
+      out.idx.push(a,b,b+n,a,b+n,a+n)
     }
   }
   function solid(mat,pts,z,h,round=false){
@@ -178,137 +218,232 @@ function atelier(root){
       node.add(part)
     }
   }
-  return {at,pivot,cap,strip,solid,block,cyl,rim,radial,finishModel}
+  return {at,pivot,cap,strip,sweep,solid,block,cyl,rim,radial,finishModel}
 }
 
 function band(g,style,m){
-  const {at,strip,block,cap,cyl}=g
-  const linked=style===0||style===2
-  const start=style===1?.693:.555
+  const {at,strip,block,cap,cyl,sweep,rim}=g
+  const linked=style===0||style===2,rubber=style===3||style===5
+  const start=style===1?.672:style===0?.538:.546
   const length=1.49-start
-  const width=t=>(style===1?.545:style===0?.74:.624)-t*(style===0?.185:.09)
-  const back=t=>-.017-.24*t*t
+  const width=t=>(style===1?.545:style===0?.786:.625)-t*(style===0?.218:.096)
+  const back=t=>-.021-.29*t*t
+  const slope=t=>-Math.atan(.58*t/length)
   for(const direction of [0,pi])at(0,0,0,direction,()=>{
     if(linked){
-      const rows=style===0?6:7
-      for(let i=0;i<rows;i++){
-        const t=(i+.5)/rows,w=width(t),y=start+t*length
-        const h=length/rows*Math.hypot(1,.48*t/length)-.009
-        const widths=style===0?[.30,.40,.30]:[.239,.107,.308,.107,.239]
-        at(0,y,back(t),0,()=>{
-          block(m.shade,w-.052,h+.032,.077,-.009,0)
-          let left=-w*.5
-          for(const [j,f] of widths.entries()){
-            const span=w*f,polished=style===0?j===1:j%2
-            at(left+span*.5,0,polished?.009:0,0,
-              ()=>block(polished?m.metal:m.brushed,span-.006,h,.125,0,.018))
-            left+=span
-          }
-          for(const s of [-1,1]){
-            at(s*w*.5,0,0,0,()=>cyl(m.shade,.022,.007,0,10),0,pi*.5)
-          }
-        },-Math.atan(.48*t/length))
+      const broad=style===0,rows=broad?7:8
+      const parts=broad?[.228,.115,.314,.115,.228]:[.257,.126,.234,.126,.257]
+      // The central links bridge the seams of their neighbours. Each individual
+      // piece has a rolled, barrel-shaped top and polished bevels on both ends.
+      function link(w,h,polished,outer){
+        const mat=polished?m.metal:m.brushed
+        const depth=broad?.057:.055,arch=broad?.012:polished?.028:.02
+        const section=(x,b)=>{
+          const a=h*.5-b,z=depth-b
+          return [[a,-z+.016],[a,z-.019],[a-.006,z-.005],
+            [a*.82,z+arch*.23],[a*.46,z+arch*.79],[0,z+arch],
+            [-a*.46,z+arch*.79],[-a*.82,z+arch*.23],[-a+.006,z-.005],
+            [-a,z-.019],[-a,-z+.016],[-a+.012,-z],[a-.012,-z]]
+            .map(([y,z])=>[x,y,z])
+        }
+        const end=w*.5,lo=section(-end,.008),hi=section(end,.008)
+        const l=section(-end+.007,0),r=section(end-.007,0)
+        sweep(m.metal,[lo,l],true)
+        sweep(mat,[l,r],true)
+        sweep(m.metal,[r,hi],true)
+        for(const sign of [-1,1])at(end*sign,0,0,0,()=>{
+          const profile=(sign<0?lo:hi).map(([,y,z])=>[-sign*z,y])
+          cap(m.brushed,profile,0,sign<0)
+          if(sign!==outer)return
+          cyl(m.shade,.021,.002,.001,12)
+          cyl(m.metal,.016,.002,.002,12)
+          block(m.shade,.021,.003,.001,.0035,0)
+        },0,sign*pi*.5)
+      }
+      let center=-.5
+      for(let j=0;j<parts.length;j++){
+        const f=parts[j],polished=j%2===1,offset=polished?.5:0
+        for(let i=0;i<rows+offset;i++){
+          const lo=Math.max(0,i-offset),hi=Math.min(rows,i+1-offset)
+          const t=(lo+hi)*.5/rows,w=width(t),y=start+t*length
+          const h=(hi-lo)*length/rows/Math.cos(slope(t))-.005
+          const x=(center+f*.5)*w
+          const lift=polished?(broad?.008:-.006):j===2?.002:-.006
+          at(x,y,back(t)+lift,0,()=>{
+            link(w*f-.004,h,polished,j===0?-1:j===4?1:0)
+          },slope(t),x*.18)
+          if(j===2)at(0,y,back(t)-.025,0,()=>{
+            block(m.shade,w-.045,h+.012,.025,.014,0)
+          },slope(t))
+        }
+        center+=f
       }
       return
     }
-    // Padded, tapered strap in transverse sections around the wrist.
+    // A padded leather spine with recessed stitch channels and turned edges.
     const cross=(t,r=0)=>{
-      const w=width(t)-r
-      return rect(w,.122-r,.033,3).map(([x,z])=>[x,z+back(t)])
+      const a=(width(t)-r)*.5,b=.051-r*.5,z=back(t)
+      const shoulder=rubber?0:.023*(1-.33*t)
+      const right=[[a,-b+.016],[a,.03],[a-.008,.043],[a-.027,b],
+        [a-.048,b-.003],[a-.071,b],[a-.085,b+shoulder*.53],[a-.11,b+shoulder*.91]]
+      return [...right,[0,b+shoulder],...right.slice().reverse().map(([x,h])=>[-x,h]),
+        [-a+.018,-b],[a-.018,-b]].map(([x,h])=>[x,z+h])
     }
     at(0,0,0,0,()=>{
-      let last=cross(0)
-      cap(m.band,last,-start)
-      for(let i=1;i<=15;i++){
-        const cur=cross(i/15,i===15?.018:0)
-        strip(m.band,cur,-start-length*i/15,last,-start-length*(i-1)/15,true)
-        last=cur
+      const ribs=[]
+      for(let i=16;i>=0;i--){
+        const t=i/16
+        ribs.push(cross(t,i===16?.018:0).map(([x,y])=>[x,y,-start-t*length]))
       }
-      cap(m.band,last,-1.49,true)
+      sweep(m.band,ribs,true)
+      for(const t of [0,1])cap(m.band,cross(t,t?.018:0),-start-length*t,!!t)
     },pi/2)
-    const rubber=style===3||style===5
-    for(const s of [-1,1]){
-      for(let j=0;j<(rubber?12:17);j++){
-        const t=(j+.5)/(rubber?12:17)
-        at(s*(width(t)*.5-.048),start+t*length,back(t)+.061,0,()=>{
-          block(rubber?m.band:m.thread,rubber?.024:.009,rubber?.077:.031,.006,0,0)
-        },-Math.atan(.48*t/length))
-      }
+    for(const s of [-1,1])for(let j=0;j<(rubber?12:18);j++){
+      const t=(j+.5)/(rubber?12:18)
+      at(s*(width(t)*.5-.049),start+t*length,back(t)+.05,.084*s,()=>{
+        if(rubber)block(m.band,.017,.078,.009,0,0)
+        else{
+          block(m.thread,.007,.031,.006,0,0)
+          for(const d of [-1,1])at(0,d*.015,0,0,()=>cap(m.ink,circle(.0045,6),.001))
+        }
+      },slope(t))
     }
-    if(style===3||style===5)for(let i=0;i<9;i++){
-      const t=(i+.5)/9
-      at(0,start+t*length,back(t)+.062,0,()=>{
+    if(rubber)for(let i=0;i<10;i++){
+      const t=(i+.5)/10
+      at(0,start+t*length,back(t)+.052,0,()=>{
         if(style===5){
-          block(m.band,width(t)-.17,.061,.029,0,.008)
+          const w=width(t)-.166
+          block(m.band,w,.064,.027,0,.008)
+          block(m.band,w-.037,.027,.013,.012,.004)
         }else{
           for(const s of [-1,1]){
-            at(.094*s,0,0,0,()=>cyl(m.ink,.029,.004,0,12))
+            at(.109*s,0,0,0,()=>{
+              rim(m.band,.037,.029,.008,0,16)
+              cap(m.ink,circle(.03,16),.001)
+            })
+            at(.023*s,0,0,0,()=>block(m.accent,.012,.096/Math.cos(slope(t)),.003,0,0))
           }
-          block(m.accent,.032,.107,.006,0,0)
         }
-      },-Math.atan(.48*t/length))
+      },slope(t))
     }
   })
 }
 
+function crystal(g,mat,r,oblong){
+  const profile=oblong?rect(.756,1.124,.041,5):circle(r,64)
+  const edge=oblong?.176:.191
+  const rings=[[1,-.009],[.991,.002],[.976,.007],[.876,.012],[.628,.018],[.35,.023],[.135,.024]]
+  g.sweep(mat,rings.map(([scale,h])=>profile.map(([x,y])=>[x*scale,y*scale,edge+h])),true)
+  g.cap(mat,profile.map(([x,y])=>[x*.135,y*.135]),edge+.024)
+}
+
 function casework(g,id,m){
-  const {at,solid,cyl,block,cap,strip,radial,rim}=g
+  const {at,solid,cyl,block,cap,strip,radial,rim,sweep}=g
   const oblong=id===1,oct=id===0,dive=id===5,race=id===3
-  const shell=oblong?rect(.954,1.406,.092,4):oct?circle(.657,8,pi/8):circle(.617,72)
-  const edge=oblong?rect(.925,1.38,.088,4):oct?circle(.643,8,pi/8):circle(.608,72)
-  solid(m.brushed,shell,-.018,.207,!oblong&&!oct)
-  strip(m.metal,shell,.0855,edge,.116,!oblong&&!oct)
-  cap(m.shade,edge,.116)
+  const shell=oblong?rect(.954,1.406,.092,4):oct?circle(.657,8,pi/8):circle(.617,80)
+  const scale=k=>shell.map(([x,y])=>[x*k,y*k])
+  const edge=scale(.984),smooth=!oct&&!oblong
+  cap(m.brushed,scale(.961),-.122,true)
+  strip(m.metal,scale(.961),-.122,shell,-.098,smooth)
+  strip(m.brushed,shell,-.098,shell,.055,smooth)
+  strip(m.metal,shell,.055,edge,.081,smooth)
+  strip(m.shade,edge,.081,edge,.092,smooth)
+  strip(m.metal,edge,.092,shell,.099,smooth)
+  strip(m.brushed,shell,.099,edge,.116,smooth)
+  cap(m.shade,shell,.063)
   if(oblong){
-    const inner=rect(.775,1.142,.035,4)
-    strip(m.metal,edge,.116,inner,.176)
-    strip(m.brushed,inner,.176,rect(.734,1.10,.03,4),.126)
-    solid(m.dial,rect(.755,1.122,.032,4),.122,.011)
-    for(const s of [-1,1])at(s*.419,0,.148,0,()=>block(m.metal,.112,1.427,.092,0,.025))
+    const inner=rect(.775,1.142,.035,4),bead=rect(.752,1.121,.028,4)
+    strip(m.metal,edge,.116,rect(.89,1.321,.052,4),.157)
+    strip(m.brushed,rect(.89,1.321,.052,4),.157,inner,.169)
+    strip(m.metal,inner,.169,bead,.177)
+    strip(m.shade,bead,.177,rect(.734,1.10,.03,4),.104)
+    solid(m.dial,rect(.755,1.122,.032,4),.099,.011)
+    for(const s of [-1,1])at(s*.424,0,.148,0,()=>{
+      const row=(y,r)=>circle(r,16).map(([x,z])=>[x,y,-z])
+      sweep(m.metal,[row(-.719,.036),row(-.703,.05),row(-.645,.053),row(.645,.053),row(.703,.05),row(.719,.036)],true)
+      for(const d of [-1,1])at(0,d*.715,0,0,()=>cyl(m.brushed,.038,.011,0,16),pi*.5)
+    })
+    crystal(g,m.glass,0,true)
   }else{
     const r=oct?.482:race||dive?.469:.508
     if(oct){
-      const outside=circle(.641,8,pi/8),mid=circle(.606,8,pi/8)
-      strip(m.metal,edge,.116,outside,.159)
-      strip(m.metal,outside,.159,mid,.199)
-      cap(m.brushed,mid,.199)
-      radial(8,()=>at(0,.529,.199,0,()=>{
-        cyl(m.ink,.028,.004,0,12)
-        cyl(m.metal,.024,.005,.003,6)
-        block(m.ink,.036,.004,.002,.006,0)
+      const outside=circle(.641,8,pi/8),mid=circle(.607,8,pi/8)
+      strip(m.shade,edge,.116,outside,.137)
+      strip(m.metal,outside,.137,outside,.156)
+      strip(m.metal,outside,.156,mid,.186)
+      // A true opening leaves the dial recessed under the lip of the bezel.
+      const face=circle(1,64).map(([x,y],i)=>{
+        const radius=.607*Math.cos(pi/8)/Math.cos(((i+4)%8-4)*pi/32)
+        return [x*radius,y*radius]
+      })
+      strip(m.brushed,face,.186,circle(.501,64),.186)
+      radial(8,()=>at(0,.529,.186,0,()=>{
+        cap(m.ink,circle(.028,16),.001)
+        cyl(m.shade,.026,.003,.002,6)
+        rim(m.metal,.026,.021,.003,.006,6)
+        cap(m.metal,circle(.021,6),.006)
+        block(m.ink,.038,.004,.001,.007,0)
       }))
-      cyl(m.shade,.485,.005,.201,64)
     }else if(id===2){
-      const n=112
-      const flutes=circle(.6,n).map(([x,y],i)=>i%2?[x*.969,y*.969]:[x,y])
-      strip(m.metal,circle(.608,n),.116,flutes,.145)
-      strip(m.metal,flutes,.145,circle(.523,n),.195)
+      const n=152
+      const flutes=circle(.604,n).map(([x,y],i)=>i%2?[x*.976,y*.976,-.009]:[x,y,0])
+      strip(m.metal,circle(.607,n),.116,flutes,.144)
+      strip(m.metal,flutes,.144,circle(.527,n),.185)
     }else{
       const outside=race||dive?.627:.603
-      rim(m.brushed,.608,outside,.116,.154)
-      rim(m.metal,outside,outside-.022,.154,.183)
-      rim(race||dive?m.ink:m.metal,outside-.022,r+.019,.183,.185)
+      rim(m.brushed,.607,outside,.116,.154)
       if(race||dive){
+        rim(m.metal,outside,outside-.012,.154,.173)
+        rim(m.ink,outside-.012,outside-.022,.173,.181)
+        rim(m.ink,outside-.022,r+.019,.181,.185)
+        rim(m.shade,.603,.6,.182,.183)
         radial(60,i=>{
-          if(i%5===0){
-            at(0,.543,.187,0,()=>{
-              if(i===0)solid(m.accent,[[-.036,.033],[0,-.035],[.036,.033]],0,.005)
-              else if(i%10===0)digits(g,String(i),m.white,.052)
-              else block(m.white,.012,.045,.004,0,0)
+          if(dive&&i%5===0){
+            at(0,.543,.188,0,()=>{
+              if(i===0){
+                cap(m.accent,[[-.044,.036],[0,-.041],[.044,.036]],.001)
+                cyl(m.white,.013,.003,.003,16)
+              }else if(i%10===0)digits(g,String(i),m.white,.054)
+              else cap(m.white,rect(.011,.05),0)
             })
-          }else if(race||i<16){
-            at(0,.586,.187,0,()=>block(m.white,.005,.018,.003,0,0))
+          }else if(dive&&i<16||race){
+            at(0,.582,.185,0,()=>cap(m.white,rect(i%5?.004:.007,i%5?.013:.025),0))
           }
-          if(dive)at(0,.629,.143,0,()=>block(m.shade,.031,.014,.055,0,0))
+          if(dive)at(0,.625,.14,0,()=>block(m.shade,.039,.016,.038,0,0))
         })
+        if(race){
+          for(const [angle,value] of [[0,60],[55,400],[72,300],[90,240],[108,200],[135,160],[154,140],[180,120],[216,100],[240,90],[270,80],[308,70]]){
+            at(0,0,.187,-angle*pi/180,()=>at(0,.532,0,0,()=>digits(g,String(value),m.white,.041)))
+          }
+          at(0,0,.188,-.432,()=>at(0,.535,0,0,()=>letters(g,'TACHYMETER',m.accent,.022)))
+        }
+      }else{
+        const arcs=[[.603,.155],[.597,.166],[.586,.176],[.568,.184],[.549,.188],[r+.019,.185]]
+        sweep(m.metal,arcs.map(([radius,z])=>circle(radius,80).map(([x,y])=>[x,y,z])),true)
       }
     }
-    const face=oct?.207:.13,depth=oct?.205:.19
-    rim(m.metal,r+.019,r+.006,depth-.005,depth)
-    rim(m.shade,r+.006,r-.004,depth,face)
-    cyl(m.dial,r,.012,face-.006,72)
+    rim(m.metal,r+.019,r+.006,.185,.191)
+    rim(m.shade,r+.006,r-.002,.191,.184)
+    rim(m.brushed,r-.002,r-.006,.184,.125)
+    rim(m.shade,r-.006,r-.012,.125,.113)
+    cyl(m.dial,r,.012,.105,80)
+    crystal(g,m.glass,r+.002,false)
     if(!oct)for(const sy of [-1,1])for(const sx of [-1,1]){
-      at(sx*.336,sy*.53,0,sx*sy*.12,()=>block(m.brushed,.105,.32,.196,0,.026))
+      // Sculpted lugs narrow and descend towards the spring bars.
+      at(0,0,0,sy<0?pi:0,()=>{
+        const sides=[[.38,.371,.169,.105],[.492,.365,.126,.091],
+                     [.595,.35,.097,.064],[.694,.34,.072,.019]]
+        const curves=sides.map(([y,x,w,z])=>rect(w,.192,.017,1).map(([u,v])=>[x*sx+u,y,z-.096-v]))
+        sweep(m.brushed,curves,true)
+        for(const [j,flip] of [[0,false],[3,true]]){
+          const [y,x,w,z]=sides[j]
+          at(x*sx,y,z-.096,0,()=>cap(m.brushed,rect(w,.192,.017,1),0,flip),pi/2)
+        }
+        const bevel=sides.map(([y,x,w,z])=>[[(x+w/2-.026)*sx,y,z+.001],[(x+w/2-.006)*sx,y,z-.006]])
+        if(sx<0)bevel.forEach(p=>p.reverse())
+        sweep(m.metal,bevel)
+        at(.382*sx,.617,-.058,0,()=>cyl(m.shade,.014,.012,0,12),0,pi/2)
+      })
     }
   }
   // Crown, winding grooves, cabochon and chronograph pushers.
@@ -338,27 +473,42 @@ function line(g,m,x0,y0,x1,y1,w,z=0){
     ()=>g.block(m,Math.hypot(x1-x0,y1-y0),w,.002,0,0))
 }
 
-const numerals=[
- [[0,0],[1,0],[1,2],[0,2],[0,0]],[[.2,1.7],[.6,2],[.6,0]],
- [[0,2],[1,2],[1,1],[0,1],[0,0],[1,0]],
- [[0,2],[1,2],[1,0],[0,0],null,[0,1],[1,1]],
- [[0,2],[0,1],[1,1],null,[1,2],[1,0]],
- [[1,2],[0,2],[0,1],[1,1],[1,0],[0,0]],
- [[1,2],[0,2],[0,0],[1,0],[1,1],[0,1]],
- [[0,2],[1,2],[.25,0]],[[0,1],[0,2],[1,2],[1,0],[0,0],[0,1],[1,1]],
- [[1,0],[1,2],[0,2],[0,1],[1,1]]
-]
-function digits(g,str,m,h){
+// Small engraved type, in units of one ninth of a cap height. These strokes
+// are part of the dial geometry and remain readable on the closest zoom.
+const type={
+  0:'105061685919080110',1:'173930 1050',2:'08195968670060',3:'095968665525 556461501000',
+  4:'5950 590363',5:'690905556461501000',6:'5919080110506164551504',7:'096920',
+  8:'195968665515060819 155564615010010315',9:'1050616859190803155566',
+  A:'003960 1353',B:'00094958675505 055564615000',C:'68190801105061',
+  D:'00094968615000',E:'69090060 0555',F:'690900 0555',G:'681908011050616333',
+  H:'0900 6960 0565',I:'193959 3930 1050',J:'196961501001',K:'0900 0269 2460',
+  L:'090060',M:'0009346960',N:'00096069',O:'105061685919080110',P:'00095968665505',
+  Q:'105061685919080110 4260',R:'00095968665505 3560',S:'69190806155463615000',
+  T:'0969 3930',U:'090110506169',V:'093069',W:'0910345069',X:'0960 0069',
+  Y:'093469 3430',Z:'09690060','/':'0069'
+}
+function letters(g,str,m,h,weight=.115,spacing=.88){
+  const stroke=h*weight*.5
   for(let i=0;i<str.length;i++){
-    let prev
-    const off=(i-(str.length-1)/2)*h*.77
-    for(const point of numerals[+str[i]]){
-      if(!point){prev=null;continue}
-      const xy=[(point[0]-.5)*h*.54+off,(point[1]-1)*h*.5]
-      if(prev)line(g,m,...prev,...xy,h*.115)
-      prev=xy
+    const paths=type[str[i]]
+    if(!paths)continue
+    const offset=(i-(str.length-1)/2)*h*spacing
+    for(const path of paths.split(' ')){
+      let x,y
+      for(let j=0;j<path.length;j+=2){
+        const u=(+path[j]-3)*h/9+offset,v=(+path[j+1]-4.5)*h/9
+        if(j){
+          const len=Math.hypot(u-x,v-y),dx=(u-x)*stroke/len,dy=(v-y)*stroke/len
+          const a=x-dx*.56,b=y-dy*.56,c=u+dx*.56,d=v+dy*.56
+          g.cap(m,[[a+dy,b-dx],[c+dy,d-dx],[c-dy,d+dx],[a-dy,b+dx]],0)
+        }
+        x=u;y=v
+      }
     }
   }
+}
+function digits(g,str,m,h){
+  letters(g,str,m,h,.131,.91)
 }
 
 function roman(g,m){
@@ -366,11 +516,11 @@ function roman(g,m){
   const names=['XII','I','II','III','IV','V','VI','VII','VIII','IX','X','XI']
   for(let i=0;i<12;i++){
     const a=tau*i/12,x=Math.sin(a),y=Math.cos(a),word=names[i]
-    const px=[0,.164,.284,.294][Math.min(i%6,6-i%6)]
-    const py=[.454,.443,.235,0][Math.min(i%6,6-i%6)]
+    const px=[0,.164,.292,.294][Math.min(i%6,6-i%6)]
+    const py=[.454,.443,.228,0][Math.min(i%6,6-i%6)]
     at(Math.sign(x)*px,Math.sign(y)*py,0,-a,()=>{
       for(let j=0;j<word.length;j++){
-        at((j-(word.length-1)*.5)*.035,0,0,0,()=>{
+        at((j-(word.length-1)*.5)*.032,0,0,0,()=>{
           const c=word[j]
           if(c==='I'){
             block(m,.011,.089,.004,0,0)
@@ -394,126 +544,252 @@ function roman(g,m){
 }
 
 function dial(g,id,m){
-  const {at,block,cyl,rim,solid,radial}=g
-  if(id===1){roman(g,m.ink);return}
-  const radius=id===0?.466:id===3||id===5?.453:.492
+  const {at,block,cyl,rim,cap,strip,radial}=g
+  const label=(text,y,h,mat=m.mark,z=.008,weight=.118)=>
+    at(0,y,z,0,()=>letters(g,text,mat,h,weight,.94))
+  if(id===1){
+    roman(g,m.ink)
+    label('AUTOMATIC',.215,.027,m.ink)
+    label('SWISS MADE',-.285,.016,m.ink)
+    return
+  }
+  const race=id===3,dive=id===5
+  const radius=id===0?.466:race||dive?.453:.492
+  // Engine-turned square facets below the marine dial's applied indices.
+  if(!id){
+    const lo=rect(.044,.044),top=rect(.038,.038)
+    for(let i=-9;i<=9;i++)for(let j=-9;j<=9;j++){
+      if(Math.hypot(i,j)>8.43)continue
+      at(i*.048,j*.048,0,0,()=>{
+        strip(m.dial,lo,0,top,.0025)
+        cap(m.dial,top,.0025)
+      })
+    }
+  }
   rim(m.shade,radius+.005,radius,.002)
+  rim(m.mark,radius-.034,radius-.036,.004,.004,96)
   radial(60,i=>{
     const hour=i%5===0
-    at(0,radius-.017,.004,0,()=>block(m.mark,hour?.009:.005,hour?.027:.016,.004,0,0))
+    at(0,radius-.017,.005,0,()=>cap(m.mark,rect(hour?.009:.004,hour?.026:.015),0))
     if(!hour||((id===0||id===2)&&i===15))return
-    at(0,radius-.092,.007,0,()=>{
-      if(id===5){
+    at(0,radius-(race?.08:.094),.009,0,()=>{
+      if(dive){
         if(i===0){
-          solid(m.white,[[-.048,.048],[0,-.058],[.048,.048]],0,.01)
+          const tri=[[-.05,.05],[0,-.058],[.05,.05]]
+          cap(m.metal,tri,.004)
+          cap(m.white,tri.map(([x,y])=>[x*.81,y*.81]),.006)
         }else if(i%15){
-          cyl(m.metal,.043,.012,0,18)
-          cyl(m.mark,.034,.005,.008,18)
-        }else block(m.mark,.042,.109,.013,0,.009)
+          rim(m.metal,.044,.036,.001,.007,24)
+          cap(m.mark,circle(.036,24),.006)
+        }else{
+          block(m.metal,.048,.105,.012,.001,.004)
+          cap(m.mark,rect(.035,.09),.008)
+        }
       }else if(id===4){
-        solid(m.metal,[[0,-.07],[.018,.026],[0,.067],[-.018,.026]],0,.008)
+        const p=[0,-.066],q=[.017,.026],r=[0,.05],s=[-.017,.026],ridge=[0,.025,.01]
+        cap(m.metal,[p,q,ridge],0)
+        cap(m.metal,[p,ridge,s],0)
+        cap(m.metal,[q,r,s,ridge],0)
       }else{
-        const w=id===3?.025:.042,h=id===3?.064:.103
-        for(const x of i===0?[-.027,.027]:[0])at(x,0,0,0,()=>{
-          block(id===3?m.ink:m.metal,w,h,.012,0,0)
-          block(id===3?m.ink:m.white,w*.46,h*.81,.004,.008,0)
+        const w=race?.023:id===2?.036:.039,h=race?.051:.098
+        for(const x of i===0?[-.023,.023]:[0])at(x,0,0,0,()=>{
+          block(race?m.ink:m.metal,w,h,.013,0,.004)
+          cap(race?m.metal:m.white,rect(w*.45,h*.79),.007)
         })
       }
     })
   })
   if(id===0||id===2){
-    at(radius-.097,0,.006,0,()=>{
-      block(m.metal,.131,.087,.008,0,0)
-      block(m.white,.115,.067,.004,.005,0)
-      at(0,0,.009,0,()=>digits(g,'18',m.ink,.048))
+    at(radius-.097,0,.008,0,()=>{
+      block(m.metal,.135,.086,.01,0,.004)
+      cap(m.ink,rect(.12,.071),.006)
+      cap(m.white,rect(.11,.063),.007)
+      at(0,0,.008,0,()=>digits(g,'18',m.ink,.047))
     })
   }
-  if(id===3){
+  if(race){
     for(const [x,y,a] of [[.215,0,.33],[-.215,0,-.83],[0,-.215,1.8]]){
       at(x,y,.004,0,()=>{
-        cyl(m.shade,.124,.005)
-        cyl(m.ink,.115,.005,.004)
-        radial(20,i=>at(0,.102,.008,0,()=>block(m.white,.003,i%5?.008:.019,.002,0,0)))
+        rim(m.metal,.126,.116,0,.003,48)
+        cap(m.ink,circle(.116,48),.003)
+        for(let i=0;i<4;i++)rim(m.shade,.034+i*.011,.033+i*.011,.004,.004,32)
+        radial(30,i=>at(0,.103,.006,0,()=>cap(m.white,rect(.003,i%5?.008:.017),0)))
+        for(const [j,t] of (y?['60','15','30','45']:x>0?['30','5','15','25']:['12','3','6','9']).entries()){
+          at(.072*Math.sin(j*pi*.5),.072*Math.cos(j*pi*.5),.008,0,()=>digits(g,t,m.white,.024))
+        }
         at(0,0,.011,a,()=>at(0,.032,0,0,()=>block(m.accent,.008,.116,.003,0,0)))
         cyl(m.metal,.011,.006,.012,12)
       })
     }
-  }
-  if(id===4){
-    at(0,-.215,.006,0,()=>{
-      cyl(m.metal,.157,.004)
-      cyl(m.ink,.149,.005,.004)
-      cyl(m.dial,.139,.005,.008)
-      at(-.028,.006,.013,0,()=>cyl(m.mark,.089,.004))
-      at(.012,.025,.016,0,()=>cyl(m.dial,.081,.004))
-      for(const [x,y] of [[.08,-.04],[.068,.07],[-.017,.11],[-.003,-.105],[.032,.012]]){
-        at(x,y,.022,pi/4,()=>block(m.white,.016,.016,.004,0,0))
+    label('CHRONOGRAPH',.215,.024,m.ink)
+    label('AUTOMATIC',.174,.014,m.ink)
+  }else if(id===4){
+    at(0,-.21,.006,0,()=>{
+      rim(m.metal,.151,.141,0,.005)
+      cap(m.ink,circle(.142,48),.005)
+      rim(m.mark,.117,.115,.007,.007)
+      radial(30,i=>at(0,.128,.008,0,()=>cap(m.mark,rect(.0025,i%5?.008:.016),0)))
+      at(-.024,.004,.011,0,()=>cyl(m.mark,.083,.003))
+      at(.012,.024,.015,0,()=>cyl(m.ink,.077,.003))
+      for(const [x,y] of [[.071,-.04],[.05,.068],[-.012,.086],[.01,-.089],[.032,.012],[.087,.021]]){
+        at(x,y,.018,0,()=>{
+          cap(m.mark,rect(.002,.022),0)
+          cap(m.mark,rect(.015,.003),0)
+        })
       }
     })
+    label('PHASE DE LUNE',.188,.022)
+  }else if(dive){
+    label('DIVER',.202,.033,m.white)
+    label('300 M / 1000 FT',-.188,.018,m.accent)
+    label('AUTOMATIC',-.222,.017,m.mark)
+  }else{
+    label(id===0?'AUTOMATIC':'PERPETUAL',.201,.027)
+    label(id===0?'MARINE':'CHRONOMETER',-.19,.019)
+    label(id===0?'100 M':'AUTOMATIC',-.224,.016)
   }
+  // Raised, two-facet lozenge in the space below twelve.
+  at(0,race?.273:.267,.009,0,()=>{
+    const edge=race?m.ink:m.metal
+    cap(edge,[[-.039,0],[0,-.025],[0,.024]],0)
+    cap(edge,[[0,-.025],[.039,0],[0,.024]],0)
+    for(const d of [-1,1])cap(m.mark,[[0,-.014],[.023*d,0],[0,.014]],.002,d<0)
+  })
+  for(const d of [-1,1])at(0,0,.006,d*.175,()=>at(0,-radius+.054,0,0,()=>letters(g,d<0?'SWISS':'MADE',m.mark,.014)))
 }
 
 function hands(g,id,m,z){
-  const {at,pivot,solid,cyl,block}=g
-  const short=id===1,wide=id===5
+  const {at,pivot,solid,cyl,block,cap,rim}=g
+  const short=id===1,wide=id===5,race=id===3,dress=id===4
   for(const [key,len,w,level] of [
-    ['hours',short?.21:.254,wide?.061:.047,z+.028],
-    ['minutes',short?.319:.397,wide?.045:.032,z+.043]
+    ['hours',short?.20:wide?.265:.271,wide?.064:dress?.043:.045,z+.029],
+    ['minutes',short?.266:wide?.388:.414,wide?.043:dress?.032:.031,z+.044]
   ])pivot(key,()=>{
-    const metal=short?m.accent:id===3?m.ink:m.metal
-    solid(metal,[[0,-.047],[w*.49,0],[w*.5,len*.76],[0,len],[-w*.5,len*.76],[-w*.49,0]],level,.009)
-    at(0,len*.465,level+.006,0,()=>{
-      block(short?m.dial:id===3?m.accent:m.white,w*.3,len*.61,.002,0,0)
-    })
-    cyl(metal,.037,.012,level,20)
+    const hour=key==='hours',metal=short?m.accent:race?m.ink:m.metal
+    if(dress||short){
+      // A folded ridge gives the two sides of a dauphine hand different values.
+      const mid=short?len*.51:.057,span=short?w*.47:w*.57
+      const heel=[0,-.052],left=[-span,mid],right=[span,mid],tip=[0,len]
+      solid(metal,[heel,right,tip,left],level-.002,.005)
+      cap(metal,[heel,right,tip,[0,mid,.009]],level+.001)
+      cap(short?metal:m.shade,[heel,[0,mid,.009],tip,left],level+.001)
+    }else if(wide){
+      const p=hour?.162:.28
+      at(0,(p-.025)*.5,level,0,()=>{
+        block(m.metal,w*.78,p+.061,.009,0,.003)
+        cap(m.mark,rect(w*.39,p+.042),.005)
+      })
+      const head=[[-w,p],[w,p],[0,len]]
+      solid(hour?m.metal:m.accent,head,level,.01)
+      cap(m.mark,[[-w*.72,p+.011],[w*.72,p+.011],[0,len-.019]],level+.0055)
+    }else{
+      const neck=hour?.025:.034,tip=race?.062:.021
+      const blade=[[0,-neck],[w*.5,0],[w*.47,len-tip],[0,len],[-w*.47,len-tip],[-w*.5,0]]
+      solid(metal,blade,level,.008)
+      const raised=blade.map(([x,y])=>[x*.77,y*.966])
+      g.strip(metal,blade,level+.004,raised,level+.008)
+      cap(metal,raised,level+.008)
+      at(0,(len-tip+.04)*.5,level+.009,0,()=>{
+        cap(race?m.accent:m.white,rect(w*.44,len-tip-.053),0)
+      })
+    }
+    cyl(metal,.032,.013,level,22)
   })
   pivot('seconds',()=>{
-    const len=short?.332:.426
-    at(0,(len-.108)*.5,z+.056,0,()=>block(m.accent,.009,len+.108,.004,0,0))
-    at(0,-.103,z+.056,0,()=>cyl(m.accent,.016,.006,0,12))
-    cyl(m.accent,.026,.008,z+.058,20)
-    cyl(m.ink,.011,.006,z+.064,16)
+    const len=short?.30:wide||race?.432:.446,heel=short?.076:.119
+    const accent=dress?m.metal:m.accent
+    at(0,(len-heel)*.5,z+.057,0,()=>block(accent,.0064,len+heel,.003,0,0))
+    at(0,-heel+.008,z+.058,0,()=>{
+      rim(accent,.019,.011,0,.001,20)
+      if(race||wide)cap(m.ink,circle(.011,20),0)
+    })
+    if(wide||race)at(0,len-.08,z+.058,0,()=>{
+      cyl(accent,.021,.004,0,20)
+      cap(m.white,circle(.014,20),.003)
+    })
+    cyl(accent,.024,.008,z+.058,24)
+    rim(m.metal,.022,.014,z+.063,z+.065,24)
+    cap(m.ink,circle(.014,20),z+.065)
+    cyl(m.metal,.007,.002,z+.066,16)
   })
 }
 
 // An exposed movement is visible through the reverse. The gear and eccentric
 // oscillating weight have independent pivots so neither requires rebuilding.
 function movement(g,id,m){
-  const {at,cyl,block,strip,radial,rim,pivot}=g
+  const {at,cyl,block,cap,strip,radial,rim,pivot}=g
   const r=id===1?.421:.502
+  const arc=(radius,a,b,n=40)=>Array.from({length:n+1},(_,i)=>{
+    const theta=a+(b-a)*i/n
+    return [radius*Math.cos(theta),radius*Math.sin(theta)]
+  })
+  const inscribe=(str,radius,theta,h,z,ink)=>{
+    for(let i=0;i<str.length;i++){
+      const a=theta-(i-(str.length-1)*.5)*h*1.18/radius
+      at(radius*Math.cos(a),radius*Math.sin(a),z,a-pi/2,()=>letters(g,str[i],ink,h,.13))
+    }
+  }
   at(0,0,-.123,0,()=>{
     cyl(m.metal,r,.022,0,56)
-    rim(m.brushed,r,r-.037,.012,.024)
-    cyl(m.ink,r-.053,.02,.015,56)
-    radial(8,()=>at(0,r-.041,.025,.5,()=>{
-      cyl(m.shade,.015,.005,0,10)
-      block(m.ink,.018,.004,.003,.004,0)
+    rim(m.brushed,r,r-.023,.012,.023)
+    rim(m.brushed,r-.023,r-.074,.023,.023)
+    rim(m.metal,r-.074,r-.083,.023,.026)
+    rim(m.shade,r-.083,r-.097,.026,.021)
+    cap(m.shade,circle(r-.096,60),.021)
+    inscribe('AUTOMATIC',r-.049,pi*.5,.021,.024,m.ink)
+    inscribe('SAPPHIRE',r-.049,-pi*.5,.021,.024,m.ink)
+    radial(6,()=>at(r-.047,0,.023,.47,()=>{
+      cap(m.ink,circle(.017,12),.001)
+      cap(m.metal,circle(.013,12),.002)
+      cap(m.shade,rect(.02,.004),.003)
     }))
-    const cog=(size,n)=>{
-      rim(m.accent,size,size*.77,.005,.005,36)
-      radial(n,()=>at(0,size,.006,0,()=>block(m.accent,.016,.029,.009,0,0)))
-      radial(5,()=>at(0,size*.45,.005,0,()=>block(m.brushed,.018,size*.84,.007,0,0)))
-      cyl(m.brushed,.034,.013,.008,14)
-      cyl(m.mark,.015,.007,.018,12)
+    const scaled=id===1?.8:1
+    for(let k=0;k<8;k++)rim(m.brushed,(.395-.014*k)*scaled,(.391-.014*k)*scaled,.022,.022,48)
+    for(const a of [.1,pi+.3]){
+      const outer=arc(.372*scaled,a,a+1.7),inner=arc(.249*scaled,a,a+1.7)
+      strip(m.brushed,outer,.031,inner,.031,false,false)
+      strip(m.metal,inner,.031,inner,.023,false,false)
+      for(let i=0;i<3;i++){
+        const theta=a+.16+i*.68
+        at(.314*scaled*Math.cos(theta),.314*scaled*Math.sin(theta),.032,theta,()=>{
+          rim(m.shade,.021,.014,0,.002,16)
+          cap(m.ink,circle(.014,12),.001)
+          cap(m.metal,rect(.022,.003),.002)
+        })
+      }
     }
-    at(.19,-.082,.024,0,()=>cog(.112,14))
-    at(.019,.143,.024,0,()=>cog(.121,16))
-    at(-.145,-.145,.024,0,()=>pivot('balance',()=>cog(.133,17)))
+    const cog=(size,n)=>{
+      const outer=circle(size,n*4).map(([x,y],i)=>i%4<2?[x,y]:[x*.915,y*.915])
+      strip(m.metal,outer,.006,circle(size*.81,n*4),.006)
+      strip(m.metal,outer,0,outer,.006)
+      radial(6,()=>at(0,size*.47,.005,0,()=>block(m.brushed,.01,size*.75,.006,0,0)))
+      rim(m.metal,.034,.017,.009,.012,20)
+      cyl(m.shade,.017,.005,.012,16)
+      cap(m.metal,rect(.02,.003),.015)
+    }
+    at(.171*scaled,-.077*scaled,.025,0,()=>cog(.116*scaled,28))
+    at(.01,.127*scaled,.025,0,()=>cog(.154*scaled,36))
+    at(-.159*scaled,-.118*scaled,.025,0,()=>pivot('balance',()=>{
+      cog(.149*scaled,32)
+      for(let i=0;i<5;i++)rim(m.brushed,(.049+i*.012)*scaled,(.045+i*.012)*scaled,.009,.009,32)
+    }))
     pivot('rotor',()=>{
-      const arc=length=>Array.from({length:33},(_,j)=>{
-        const a=.17+(pi-.34)*j/32
-        return [length*Math.cos(a),length*Math.sin(a)]
+      const outer=arc(r-.095,.18,pi-.18),inner=arc(r-.218,.18,pi-.18)
+      strip(m.brushed,outer,.064,inner,.064,false,false)
+      strip(m.metal,outer,.044,outer,.064,false,false)
+      strip(m.metal,inner,.064,inner,.044,false,false)
+      strip(m.metal,outer,.064,arc(r-.108,.18,pi-.18),.068,false,false)
+      strip(m.metal,arc(r-.211,.18,pi-.18),.066,inner,.064,false,false)
+      inscribe('CALIBRE  0'+(id+1),r-.158,pi*.5,.026,.065,m.ink)
+      for(const d of [-1,1])at(0,0,.056,d*.88,()=>{
+        const span=r-.205
+        cap(m.metal,[[-.029,0],[.029,0],[.051,span],[-.051,span]],.005)
+        at(0,.145,0,0,()=>block(m.metal,.039,.248,.009,0,.003))
       })
-      const outer=arc(r-.072),inner=arc(r-.205)
-      strip(m.metal,outer,.064,inner,.064,false,false)
-      strip(m.brushed,outer,.044,outer,.064,false,false)
-      strip(m.brushed,inner,.064,inner,.044,false,false)
-      for(const d of [-1,1])at(0,0,.06,d*.74,()=>{
-        at(0,.159,0,0,()=>block(m.metal,.066,.32,.012,0,.004))
-      })
-      cyl(m.metal,.071,.019,.063,24)
-      cyl(m.ink,.036,.006,.076,18)
-      block(m.white,.05,.006,.002,.081,0)
+      cyl(m.metal,.074,.019,.063,32)
+      rim(m.shade,.056,.045,.074,.074,24)
+      cyl(m.brushed,.034,.005,.075,20)
+      cap(m.ink,rect(.043,.006),.078)
     })
   },pi)
 }
@@ -524,6 +800,7 @@ export function watch(variant=0){
   const root=new T.Group()
   root.name=timepieces[id].name
   const m={
+    glass:finish(0xdceefe,'sapphire'),
     metal:finish(base,'polish'),brushed:finish(base,'brush'),shade:finish(shade,'brush'),
     dial:finish(dialColor,[0,2,4].includes(id)?'sunburst':'satin'),
     mark:finish(marks),accent:finish(accent),ink:finish(0x12161c),white:finish(0xfaf6e8),
@@ -533,7 +810,7 @@ export function watch(variant=0){
   const g=atelier(root)
   band(g,id,m)
   casework(g,id,m)
-  const level=id===0?.207:id===1?.128:.13
+  const level=id===1?.105:.112
   g.at(0,0,level,0,()=>dial(g,id,m))
   hands(g,id,m,level)
   movement(g,id,m)

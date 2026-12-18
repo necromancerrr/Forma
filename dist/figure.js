@@ -1,106 +1,164 @@
 import * as T from './vendor/three.module.min.js'
 import {items,part} from './collection.js'
 import {tickWatch} from './watches.js'
+import {dimensions,proportions,profile,tailored,cuffY,sleeveless,clamp} from './tailor.js'
+import {mannequin} from './mannequin.js'
+import {drape} from './drape.js'
+import {softShadow} from './studio.js'
 
-// All coordinates share a single mannequin, with waist at y = 0.18.
-// Each fitting is a separate pivot, so changing shoes leaves the coat at rest.
 export function makeFigure(source,heights,width){
  const root=new T.Group(),body=new T.Group(),worn=new Map()
- const clay=new T.MeshStandardMaterial({color:0x3d3936,roughness:.78})
- const brass=new T.MeshStandardMaterial({color:0xb89773,metalness:.34,roughness:.36})
- function shape(parent,x,y,z,w,h,d,mat=clay){
-   const m=new T.Mesh(new T.SphereGeometry(1,28,20),mat)
-   m.scale.set(w,h,d);m.position.set(x,y,z);parent.add(m)
-   return m
- }
  root.add(body)
- shape(body,0,2.27,0,.337,.47,.345)
- shape(body,0,1.83,-.045,.169,.41,.174)
- shape(body,0,1.78,-.04,.18,.03,.178,brass)
- const bare=new T.Group(),legs=new T.Group()
- body.add(bare,legs)
- shape(bare,0,.83,0,.495,1.04,.245)
- shape(body,0,.303,0,.347,.62,.129)
- shape(bare,0,1.44,0,.72,.215,.22)
- for(const d of [-1,1]){
-   shape(bare,d*.67,.76,0,.138,.795,.156).rotation.z=d*.15
-   shape(body,d*.288,-2.717,.013,.113,.375,.145)
-   shape(legs,d*.28,-1.35,-.014,.197,1.64,.198)
+ const figure=mannequin(body)
+ const bronze=new T.MeshStandardMaterial({color:0xb39269,roughness:.31,metalness:.69})
+ const stone=new T.MeshStandardMaterial({color:0xa69a89,roughness:.7})
+ function base(r,h,y,mat){
+   const m=new T.Mesh(new T.CylinderGeometry(r,r+.009,h,112),mat)
+   m.position.y=y;root.add(m)
  }
- const foot=new T.Mesh(new T.CylinderGeometry(1.18,1.24,.075,68),clay)
- foot.position.y=-3.107;root.add(foot)
- const edge=new T.Mesh(new T.TorusGeometry(1.187,.012,8,70),brass)
- edge.rotation.x=Math.PI/2;edge.position.y=-3.075;root.add(edge)
+ base(1.159,.047,-3.157,stone)
+ base(1.148,.018,-3.124,bronze)
+ base(1.149,.038,-3.094,stone)
+ const shade=softShadow(root,4.86,4.22,.31);shade.position.y=-3.184
+ const contacts=[-1,1].map(()=>softShadow(body,.784,1.7,.56))
+ let settings=profile(),values=dimensions(settings),goal=values.slice(),dirty=true
+ let lastAngle=-.18,wind=0,force=0,wear={},clock=0,walk=0,stepOffset=0
  function build(i){
    const p=items[i],slot=part(p),o=source(i)
-   const holder=new T.Group(),model=new T.Group()
-   holder.add(model);body.add(holder)
-   const id=p.id,wide=width(id),high=heights[id]
-   const mount=(j,x,y,z,w,h,depth)=>{
-     const m=o.parts[j].clone()
-     m.position.set(x,y,z);m.rotation.set(0,0,0)
-     m.scale.set(w/wide,h/high,depth)
-     model.add(m)
-     return m
+   const holder=new T.Group(),parts=[]
+   const id=p.id
+   body.add(holder)
+   if(slot==='Top'||slot==='Bottom'){
+     const cut=tailored(o,id,heights[id],width(id))
+     const motion=drape(id)
+     for(const layer of cut.layers)layer.m.material.uniforms.chain.value=motion.chain
+     holder.add(cut.group)
+     return {i,holder,fit:cut.fit,dispose:cut.dispose,motion,t:0}
    }
-   if(slot==='Top'){
-     const dress=p.category==='Dresses',long=p.category==='Coats',crop=[12,21].includes(id)
-     const h=dress?4.17:long?3.33:crop?1.76:2.04
-     const m=mount(0,0,1.73-h*.5,.043,dress?1.62:long?1.99:1.94,h,1.28)
-     if(p.category==='Shirts')m.scale.z=1.53
-   }else if(slot==='Bottom'){
-     mount(0,0,-1.144,0,1.146,3.192,1.21)
-   }else if(slot==='Hat'){
-     mount(0,0,2.641,.015,1.02,.58,.75)
-   }else if(slot==='Bag'){
-     mount(0,1.064,-.418,.249,1.045,1.07,.71).rotation.y=-.36
-   }else if(slot==='Socks'){
-     for(const d of [-1,1]){
-       const m=mount(d<0?0:1,d*.296,-2.623,.08,.48,.723,.514)
-       m.rotation.y=1.47
-     }
-   }else if(slot==='Shoes'){
-     for(const d of [-1,1]){
-       const m=mount(d<0?0:1,d*.311,-3.063,.19,1,1,1)
-       m.rotation.y=Math.PI/2+d*.14
-       m.scale.set(.416,.416,d*.416)
-     }
-   }else{
-     const m=mount(0,-.98,.003,.26,.356,.713,.27)
-     m.rotation.z=-.19;m.rotation.y=.22
-     tickWatch(m,0)
+   for(const part of o.parts){
+     const m=part.clone()
+     m.position.set(0,0,0);m.rotation.set(0,0,0);m.scale.setScalar(1)
+     parts.push(m);holder.add(m)
    }
-   return {i,holder,t:0,sign:['Watch','Top','Socks'].includes(slot)?-1:1}
+   const fit=a=>{
+     const m=parts[0]
+     const mount=(object,x,y,z,w,h,depth)=>{
+       object.position.set(a.axis(y)+x,a.rise(y),a.leanZ(y)+z)
+       object.scale.set(w/width(id),h/heights[id],depth)
+     }
+     if(slot==='Hat'){
+       const k=.9+.1*a.b
+       const hat=id===32?[.765,.5,2.662]:id===33?[.855,.413,2.59]:[.953,.455,2.579]
+       mount(m,0,hat[2],-.012,hat[0]*k,hat[1],.629*k)
+     }else if(slot==='Bag'||slot==='Watch'){
+       const y=wear.Top==null||sleeveless(wear.Top)?-.14:cuffY(wear.Top)
+       if(slot==='Bag'){
+         const x=a.arm(1,y)+.096
+         mount(m,x,y-.691,.168+a.reach(1,y),.903,.946,.62)
+         m.rotation.y=-.55
+       }else{
+         mount(m,a.arm(-1,y)-.041,y-.044,a.reach(-1,y)+.112,.219,.369,.195)
+         m.rotation.set(.017,-.75,-.18)
+         tickWatch(m,clock)
+       }
+     }else for(const [j,obj] of parts.entries()){
+       const d=j?1:-1
+       const x=a.stance(d,-3.07),z=a.stride(d,-3.07)
+       if(slot==='Socks'){
+         mount(obj,x,-2.656+a.lift(d,-2.66),.121+z,.573,.772,.377)
+         obj.rotation.y=1.489
+       }else{
+         mount(obj,x,-3.065+a.lift(d,-3),.164+z,1,1,1)
+         obj.rotation.y=Math.PI/2+d*(.111+.087*a.lean)
+         obj.rotation.z=.64*a.lift(d,-3)
+         const size=a.footScale*.372
+         obj.scale.set(size,size,d*size)
+       }
+     }
+   }
+   return {i,holder,fit,t:0}
  }
  function dress(ids,instant){
+   if(ids.some(i=>items[i].category==='Dresses'))ids=ids.filter(i=>part(items[i])!=='Bottom')
    const wanted=new Map(ids.map(i=>[part(items[i]),i]))
+   wear=Object.fromEntries(ids.map(i=>[part(items[i]),items[i].id]))
    for(const [slot,piece] of worn){
      if(wanted.get(slot)===piece.i)continue
      body.remove(piece.holder)
-     worn.delete(slot)
+     piece.dispose?.()
+     worn.delete(slot);dirty=true
    }
-   bare.visible=!wanted.has('Top')
-   legs.visible=!wanted.has('Bottom')
    for(const [slot,i] of wanted){
      if(worn.has(slot))continue
      const piece=build(i)
      piece.t=instant?1:0
-     worn.set(slot,piece)
+     worn.set(slot,piece);dirty=true
    }
+   if(dirty)force=.062
+ }
+ function adjust(next,instant){
+   settings=profile(next)
+   goal=dimensions(settings)
+   if(instant)values=goal.slice()
+   dirty=true
  }
  function draw(dt,turn,tilt,instant){
+   const spin=Math.max(-1,Math.min(1,(turn-lastAngle)/Math.max(dt,.004)*.13))
+   lastAngle=turn;clock+=dt
    body.rotation.set(tilt,turn,0,'YXZ')
    let moving=false
-   for(const piece of worn.values()){
-     const {holder,sign}=piece
-     piece.t=instant?1:Math.min(1,piece.t+dt/.69)
-     const r=1-piece.t,t=r**3
-     holder.position.set(sign*t*4.1,Math.sin(Math.PI*r)*.48,t*2.28)
-     holder.rotation.set(t*.36,-sign*t*1.7,sign*t*.29)
-     holder.scale.setScalar(1-t*.45)
-     moving ||= r>0
+   for(let i=0;i<values.length;i++){
+     const diff=goal[i]-values[i]
+     if(diff===0)continue
+     const change=instant||Math.abs(diff)<.00065?diff:diff*(1-Math.exp(-dt*13))
+     values[i]+=change;dirty=moving=true
+     force+=change*(i===6?.46:.23)
    }
-   return moving
+   if(walk>0||stepOffset!==0){
+     walk=instant?0:Math.max(0,walk-dt)
+     stepOffset=Math.sin(2*Math.PI*walk/.96)*Math.min(1,walk*3,(3.84-walk)*3)
+     dirty=true
+   }
+   if(dirty){
+     const pose=values.slice()
+     if(walk>0){
+       pose[6]=.32*stepOffset
+       pose[7]=-Math.cos(2*Math.PI*walk/.96)*Math.min(1,walk*3,(3.84-walk)*3)
+       pose[7]=pose[7]*(1-Math.min(1,walk*3,(3.84-walk)*3))+stepOffset
+     }
+     const a=proportions(pose)
+     figure.fit(a,wear,settings.finish)
+     for(const [j,m] of contacts.entries()){
+       const d=j?1:-1
+       m.position.set(a.stance(d,-3.07)+a.axis(-3.07),-3.072,.19+a.stride(d,-3.07)+a.leanZ(-3.07))
+       m.rotation.z=-d*.11
+       m.material.uniforms.density.value=.56-2.45*a.lift(d,-3)
+     }
+     for(const piece of worn.values())piece.fit(a,wear.Top)
+     dirty=false
+   }
+   wind=instant?0:Math.max(0,wind-dt)
+   const gust=wind>0?Math.sin(wind*5.52)*Math.sin(wind*Math.PI/2.62)*.168:0
+   force*=Math.exp(-dt*8.3)
+   for(const [slot,piece] of worn){
+     const {holder,motion}=piece
+     piece.t=instant?1:clamp(piece.t+dt/.46)
+     const u=1-piece.t,side=['Watch','Top','Socks'].includes(slot)?-1:1
+     const lift=Math.sin(u*Math.PI)
+     // Put on only the newly selected part. Keep the camera and every
+     // existing mount in place while the new fabric settles.
+     holder.position.set(side*.084*u,.108*lift,u*.32)
+     holder.rotation.set(0,side*.17*u,side*.023*lift)
+     holder.scale.setScalar(1+.058*u)
+     if(motion){
+       const flex=slot==='Top'?1:.54
+       const movingCloth=motion.advance(dt,flex*(gust+force+.044*stepOffset+.071*spin+.071*lift),.051*spin+gust*.45,instant)
+       moving ||= movingCloth
+     }
+     if(slot==='Bag')holder.rotation.z+=.49*gust+.11*spin
+     moving ||= u>0
+   }
+   return moving||wind>0||Math.abs(force)>.0001||walk>0
  }
- return {root,dress,draw}
+ return {root,dress,draw,adjust,walk(){walk=walk>0?0:3.84},breeze(){wind=2.62},get height(){return values[0]}}
 }
