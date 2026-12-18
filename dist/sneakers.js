@@ -70,8 +70,10 @@ function swatch(kind) {
       value=.882+.186*fine+.141*grain+.112*cloud
       h[i]=.26*fine+.19*grain+.26*cloud
     }else if(kind==='rubber'){
-      value=.972+.048*fine+.018*grain
-      h[i]=.087*fine+.076*grain
+      const stipple=Math.cos(a*24)*Math.cos(b*24)
+      const pinhole=Math.max(0,grain-.315)*3.2
+      value=.961+.055*fine+.034*grain+.022*stipple-.155*pinhole
+      h[i]=.12*fine+.084*grain+.059*stipple-.127*pinhole
     }else{
       const pebble=Math.sqrt(Math.abs(grain+.22*cloud))
       value=.921+.101*pebble+.037*fine
@@ -92,7 +94,7 @@ function swatch(kind) {
     texture.magFilter=T.LinearFilter
     texture.minFilter=T.LinearMipmapLinearFilter
     texture.generateMipmaps=true
-    texture.anisotropy=2
+    texture.anisotropy=4
     texture.needsUpdate=true
     return texture
   }
@@ -169,7 +171,7 @@ class Parts {
   ribbon(mat,fn,width,depth,n=18,roll=0){
     const line=new T.CatmullRomCurve3(samples(n,fn))
     const points=line.getPoints(n)
-    const sides=8,verts=this.batch(mat)
+    const sides=12,verts=this.batch(mat)
     let distance=0
     for(let i=0;i<=n;i++){
       const u=i/n,p=points[i],tangent=line.getTangent(u)
@@ -182,7 +184,7 @@ class Parts {
         const a=tau*j/sides,x=Math.cos(a),y=Math.sin(a)
         const pos=p.clone().addScaledVector(wide,w*x).addScaledVector(thin,depth*y)
         const normal=wide.clone().multiplyScalar(depth*x).addScaledVector(thin,w*y).normalize()
-        const ao=.76+.22*Math.max(0,y)
+        const ao=.65+.34*Math.max(0,y)
         const d=verts.p.length/3,c=d-1,b=d-sides-1
         verts.p.push(pos.x,pos.y,pos.z)
         verts.n.push(normal.x,normal.y,normal.z)
@@ -221,6 +223,8 @@ export function sneaker(variant=0) {
       color,roughness,metalness,side:T.DoubleSide,vertexColors:true,
       ...(kind?swatch(kind):{})
     })
+    if(kind==='rubber')m.normalScale.setScalar(.67)
+    if(kind==='weave')m.normalScale.setScalar(.73)
     m.name=name
     return m
   }
@@ -234,7 +238,7 @@ export function sneaker(variant=0) {
   const sole=material('Rubber',palette[5],.74,'rubber')
   const outsole=material('Tread',palette[6],.82,'rubber')
   const lining=material('Lining',palette[7],.84,tech?'mesh':'weave')
-  const thread=material('Stitching',palette[8],.87)
+  const thread=material('Stitching',palette[8],.87,'weave')
   const shadow=material('Eyelet interior',0x121115,.9)
   const eye=material('Eyelet',high?0xd0c9c0:0x918677,.29,null,.64)
 
@@ -323,7 +327,7 @@ export function sneaker(variant=0) {
         for(const point of [p,q]){
           const v=point.clone().addScaledVector(n,r)
           a.p.push(v.x,v.y,v.z);a.n.push(n.x,n.y,n.z)
-          a.uv.push(0,0);a.rgb.push(.95,.95,.95)
+          a.uv.push(point===p?0:.26,j/10);a.rgb.push(.97,.97,.97)
         }
         const b=start+2*j,c=start+2*((j+1)%4)
         a.faces.push(b,c,b+1,b+1,c,c+1)
@@ -690,4 +694,28 @@ export function sneaker(variant=0) {
     }
   }
   return part.finish(shoes[k].name)
+}
+
+// Bend the sole and upper together at the ball of each foot. Each free
+// instance owns one uniform, leaving shared turntable geometry untouched.
+export function walkingShoe(group){
+ const flex={value:0},materials=[]
+ group.traverse(m=>{
+   if(!m.isMesh)return
+   const mat=m.material=m.material.clone()
+   materials.push(mat)
+   mat.customProgramCacheKey=()=> 'forma-moving-shoe'
+   mat.onBeforeCompile=shader=>{
+     shader.uniforms.shoeBend=flex
+     shader.vertexShader='uniform float shoeBend;\n'+shader.vertexShader
+       .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
+         float bend=shoeBend*(1.-smoothstep(-.94,-.39,position.x));
+         mat2 flexRot=mat2(cos(bend),sin(bend),-sin(bend),cos(bend));
+         objectNormal.xy=flexRot*objectNormal.xy;`)
+       .replace('#include <begin_vertex>',`#include <begin_vertex>
+         vec2 ball=vec2(-.57,.16);
+         transformed.xy=flexRot*(transformed.xy-ball)+ball;`)
+   }
+ })
+ return {set(value){flex.value=value},dispose(){for(const m of materials)m.dispose()}}
 }

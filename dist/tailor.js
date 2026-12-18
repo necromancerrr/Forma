@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.min.js'
 
-// Height is a visual reference. The rest are proportions, expressed as
-// percentages of the standard cut. They are not clothing size predictions.
+// Measurements are visual references in a common fitting space. Garment
+// grades change garment ease and length independently of body proportions.
 export const presets={
  Short:[155,96,98,100,103],Slim:[172,84,94,90,97],Regular:[175,100,100,100,100],
  Broad:[181,120,110,106,103],Tall:[193,102,100,100,100]
@@ -10,9 +10,33 @@ export const fields=['Height','Build','Shoulders','Waist','Hips']
 export const ranges=[[145,205],[77,135],[84,118],[78,132],[83,125]]
 export const stances=['Neutral','Relaxed','Stride']
 export const finishes=['Porcelain','Graphite','Bronze']
+export const forms=['Male','Female']
+const topSizes=['XS','S','M','L','XL']
+const sockSizes=['35–38','39–42','43–46']
+const isSock=i=>[24,27,30,33].includes(i)
+function sizeFor(i,raw){
+ if(typeof raw!=='string'&&typeof raw!=='number')return
+ const value=String(raw).trim()
+ if(i<24)return topSizes.includes(value.toUpperCase())?value.toUpperCase():undefined
+ if(isSock(i))return sockSizes.find(size=>size===value.replace('-','–'))
+ if(i>=36&&i<46){
+   const n=+value,base=i<38?28:i<40?24:36
+   if(Number.isInteger(n)&&n>=base&&n<=base+(i<40?8:10)&&(i>=40||n%2===0))return String(n)
+ }else if(value==='One size')return value
+}
 export function profile(input={}){
- const values=ranges.map(([lo,hi],j)=>Math.min(hi,Math.max(lo,Math.round(+input?.values?.[j]||presets.Regular[j]))))
- return {values,pose:stances.includes(input?.pose)?input.pose:'Neutral',finish:finishes.includes(input?.finish)?input.finish:'Porcelain'}
+ const values=ranges.map(([lo,hi],j)=>{
+   const value=Number(input?.values?.[j])
+   return Math.min(hi,Math.max(lo,Number.isFinite(value)&&value?Math.round(value):presets.Regular[j]))
+ })
+ const sizes={}
+ for(let i=0;i<52;i++){
+   const size=sizeFor(i,input?.sizes?.[i])
+   if(size)sizes[i]=size
+ }
+ return {values,pose:stances.includes(input?.pose)?input.pose:'Neutral',
+   finish:finishes.includes(input?.finish)?input.finish:'Porcelain',
+   form:forms.includes(input?.form)?input.form:'Male',sizes,idle:input?.idle===true}
 }
 export const clamp=t=>Math.max(0,Math.min(1,t))
 export const smooth=t=>clamp(t)**2*(3-2*clamp(t))
@@ -20,120 +44,226 @@ export const mix=(a,b,t)=>a+(b-a)*t
 export const bell=(t,w)=>Math.exp(-((t/w)**2))
 export const dimensions=p=>{
  const [h,b,s,w,k]=p.values
- return [h/175,(b/100)**.78,s/100,w/100,k/100,Number(p.pose==='Relaxed'),Number(p.pose==='Stride')]
+ return [h/175,(b/100)**.78,s/100,w/100,k/100,Number(p.pose==='Relaxed'),Number(p.pose==='Stride'),0,Number(p.form==='Female')]
+}
+export function grade(i,sizes){
+ const size=sizes[i]
+ if(size==null)return 0
+ if(i<24)return topSizes.indexOf(size)-2
+ if(i>=40&&i<46)return +size-41
+ if(i>=36&&i<40)return (+size-(i<38?32:28))/2
+ if(isSock(i))return sockSizes.indexOf(size)-1
+ return 0
 }
 
-// All body, fabric and accessory coordinates are deformed in this same
-// reference space. Ground the feet, then allocate height to legs and torso.
+// A single set of shoulder, elbow, seat, knee and ankle landmarks drives the
+// porcelain surface and the inside of the fitted garment. A walking leg bends
+// at the knee while the planted foot and its contact shadow stay on the floor.
 export function proportions(values){
- const [h,b,shoulder,waist,hips,lean,step]=values
- const breadth=b*shoulder,mid=b*waist,seat=b*hips
+ const [h,b,shoulder,waist,hips,lean,step,swing=0,f=0,breath=0,shift=0,bob=0]=values
+ const breadth=b*shoulder*(1.034-.126*f),mid=b*waist*(1.037-.174*f),seat=b*hips*(.982+.148*f)
  const rise=y=>y+(h-1)*(y<.13?1.12*(y+3.07):3.584+.925*Math.min(2.22,y-.13))
+   +(bob*.052+.012*breath*smooth((y-.6)/1.21))*smooth((y+2.8)/2.6)
  const across=y=>y>.2?mix(mid,breadth,smooth((y-.2)/1.22)):mix(mid,seat,smooth((.2-y)/.56))
- const axis=y=>lean*(.142*bell(y+.15,1.17)-.074*smooth((y-.22)/1.22))
- const leanZ=y=>.097*lean*smooth((1.4-y)/1.8)
- const footScale=.86+h*.14+(b-1)*.17
- const stance=(d,y)=>d*(.286*(1+(seat-1)*.65)+.036*smooth(-y/2.5)+step*.032+lean*.037)
- const stride=(d,y)=>d*step*(.432*smooth(-y/2.8)+.057*bell(y+1.65,.56))
- const lift=(d,y)=>Math.max(0,d*(values[7]||0))*.18*smooth((-y-.33)/2.35)
- const arm=(d,y)=>d*(.653*breadth+(.246*b+.061*lean*d)*smooth((1.61-y)/1.75)+.078*bell(y-.61,.47)
-   +Math.max(0,seat-breadth)*.49*smooth((1.16-y)/1.17))
- const reach=(d,y)=>.036+(.093-.315*step*d+.096*lean*d)*smooth((1.51-y)/1.47)
- return {h,b,breadth,mid,seat,lean,step,axis,rise,across,leanZ,footScale,stance,stride,arm,reach,lift}
+ const axis=y=>(lean+.43*shift)*(.132*bell(y+.15,1.17)-.073*smooth((y-.22)/1.22))
+ const leanZ=y=>.076*lean*smooth((1.4-y)/1.8)+.021*breath*bell(y-1.26,.69)
+ const footScale=.86+h*.14+(b-1)*.13-.052*f
+ const stance=(d,y)=>d*(.278*(1+(seat-1)*.81)+(.055-.061*f)*smooth(-y/2.5)+Math.abs(step)*.024+lean*.032)
+   +.027*shift*bell(y+1.42,.81)
+ const stride=(d,y)=>d*step*(.469*smooth(-y/2.79)+.049*bell(y+1.65,.56))
+   +Math.max(0,swing*d)*(.142*bell(y+1.56,.58)-.062*smooth((-y-1.6)/1.14))
+ const lift=(d,y)=>Math.max(0,d*swing)*.178*smooth((-y-.33)/2.35)
+ const arm=(d,y)=>d*(.647*breadth+(.23*b+.041*lean*d)*smooth((1.53-y)/1.64)
+   +.051*bell(y-.59,.46)+Math.max(0,seat-breadth)*.476*smooth((1.16-y)/1.17))
+ const reach=(d,y)=>.002+(.138-.335*step*d+.098*lean*d)*smooth((1.39-y)/1.49)
+   -.046*bell(y-.62,.36)+.035*breath*smooth((y-.6)/.94)
+ return {h,b,breadth,mid,seat,lean,step,swing,f,breath,shift,bob,axis,rise,across,leanZ,footScale,stance,stride,arm,reach,lift}
 }
 
 const cuffWidth=[2.14,2.14,2.14,2.06,2.02,1.98,2.09,2.16,2.07,2.06,2.18,2.21,
  2.10,2.11,1.62,2.13,1.39,2.04,2.07,2.04,2.06,2.08,1.9,2.14]
-const hem=[.92,.94,.93,1,.92,1,.89,.98,1,.94,1,.94,.74,.77,1,.8,1,1,1,.9,1,.74,1,.75]
 const length=[1.98,1.96,1.98,2.04,1.97,1.99,1.99,1.99,2.16,1.98,3.59,2.08,
  1.87,1.89,4.5,1.91,4.16,2.02,1.98,1.89,3.84,1.89,3.86,2.04]
-const dresses=[14,16,22]
-export const sleeveless=id=>dresses.includes(id)
-export const cuffY=id=>[10,20].includes(id)?-.19:1.793-(length[id]||1.99)
+export const sleeveless=id=>id===14||id===16
+export const cuffY=id=>[10,20,22].includes(id)?-.19:1.793-(length[id]||1.99)
 
-// A garment has its own copy of the buffers. Direct manipulation of one
-// fitting can never mutate the source on the rack or the next saved look.
+export const wrist=(id,size=0)=>id==null||sleeveless(id)?-.148:cuffY(id)-size*.055
+const curve=t=>Math.sqrt(Math.max(0,1-t*t))
+const cropped=[12,13,15,21,23]
+
+// Find only the open edges of the pattern. The photos on the front and
+// reverse share topology, so the bridge stays closed through pose changes.
+function border(geo){
+ const edges=new Map(),faces=geo.index.array
+ for(let i=0;i<faces.length;i+=3)for(let j=0;j<3;j++){
+   const a=faces[i+j],b=faces[i+(j+1)%3],key=Math.min(a,b)*65536+Math.max(a,b)
+   if(edges.has(key))edges.delete(key)
+   else edges.set(key,[a,b])
+ }
+ return [...edges.values()]
+}
+
 export function tailored(source,id,height,width){
  const group=new T.Group(),layers=[]
- const pants=id>=36,slip=sleeveless(id)
- for(const [j,layer] of source.layers.entries()){
-   const material=layer.material.clone()
-   material.uniforms.tex.value=layer.material.uniforms.tex.value
-   const geometry=layer.geometry.clone()
-   const m=new T.Mesh(geometry,material)
+ const pants=id>=36,slip=sleeveless(id),coat=id===10||id===20||id===22
+ const cutLength=length[id]||1.98
+ const fabric=[14,16,18,22,38].includes(id)?.021:[0,4,12,21,39].includes(id)?.006:.012
+ const attach=(geo,material)=>{
+   const m=new T.Mesh(geo,material)
    m.userData.index=source.i
    m.frustumCulled=false
    group.add(m)
-   const pos=geometry.attributes.position
-   const basis=pos.array.slice()
-   const sign=j===0?1:-1
-   // Precompute normalized points, contact weights and sleeve regions.
-   const ref=new Float32Array(pos.count*7)
+   return m
+ }
+ const clone=layer=>{
+   const mat=layer.material.clone()
+   mat.uniforms.tex.value=layer.material.uniforms.tex.value
+   return mat
+ }
+ const panels=source.layers.slice(0,2)
+ for(const [j,layer] of panels.entries()){
+   const mat=clone(layer)
+   const geo=layer.geometry.clone(),m=attach(geo,mat)
+   const pos=geo.attributes.position,sign=j===0?1:-1
+   const ref=new Float32Array(pos.count*11)
    for(let k=0;k<pos.count;k++){
-     const x0=basis[3*k]/width,v=-basis[3*k+1]/height
-     const y=pants?.215-v*2.984:1.793-v*length[id]
-     const ax=Math.abs(x0),d=x0<0?-1:1
-     const sleeve=slip||pants?0:smooth((ax-.246)/.095)*smooth((v-.074)/.21)
-     const x=pants?x0*1.216*(1+.10*bell(v,.12)):x0*cuffWidth[id]
-     const depth=Math.max(0,basis[3*k+2]*sign)
-     const contact=pants?0:smooth((v-.3)/.38)*smooth((v-hem[id]+.22)/.15)
-     ref.set([x,y,v,d,depth,sleeve,contact],7*k)
+     const u=pos.getX(k)/width,v=-pos.getY(k)/height,ax=Math.abs(u),d=u<0?-1:1
+     const y=pants?.215-v*2.984:1.793-v*cutLength
+     const armEnd=coat?1-smooth((v-.502)/.058):1
+     const torsoEdge=id===22?.241:id===17?.289:id===19?.299:id>=12?.238:.258
+     const sleeve=slip||pants?0:armEnd*smooth((ax-torsoEdge)/.081)*smooth((1.71-y)/.51)
+     const x=pants?u*1.208*(1+.137*bell(v,.147)):u*cuffWidth[id]
+     const depth=Math.abs(panels[0].geometry.attributes.position.getZ(k)-panels[1].geometry.attributes.position.getZ(k))*.5
+     const fold=fabric*(.53*Math.sin(x*18+v*8)+.47*Math.sin(x*37-v*3))*smooth(v/.31)
+     const sleeveCenter=.301+(id===22?.134:.099)*smooth((1.5-y)/1.61)
+     const cuff=smooth((1.45-y)/1.574)
+     const skirt=slip||coat?smooth((-y-.12)/1.46):0
+     // Keep cuffs close to the moving wrist. The same weight is copied
+     // into the seam and lining so all three surfaces flex together.
+     geo.attributes.drop?.setX(k,v*(1-.333*sleeve*cuff))
+     ref.set([x,y,v,d,depth,sleeve,fold,sleeveCenter,cuff,skirt,ax],11*k)
    }
    layers.push({m,sign,pos,ref})
  }
+ const front=layers[0],back=layers[1]
+ const outline=border(front.m.geometry)
+ const edgeIds=[...new Set(outline.flat())]
+ const offset=new Map(edgeIds.map((i,j)=>[i,j*3]))
+ const rim=new T.BufferGeometry(),rimIndex=[]
+ const n=edgeIds.length*3
+ const edgePos=new T.BufferAttribute(new Float32Array(n*3),3)
+ const uv=new T.BufferAttribute(new Float32Array(n*2),2)
+ const drop=new T.BufferAttribute(new Float32Array(n),1)
+ const attr=front.m.geometry.attributes
+ for(const i of edgeIds)for(let j=0;j<3;j++){
+   const k=offset.get(i)+j
+   uv.setXY(k,mix(attr.uv.getX(i),.5,.021),mix(attr.uv.getY(i),.5,.014))
+   drop.setX(k,attr.drop?.getX(i)??front.ref[i*11+2])
+ }
+ for(const [i,j] of outline)for(let k=0;k<2;k++){
+   const a=offset.get(i)+k,b=offset.get(j)+k
+   rimIndex.push(b,a,a+1,b,a+1,b+1)
+ }
+ rim.setAttribute('position',edgePos);rim.setAttribute('uv',uv);rim.setAttribute('drop',drop);rim.setIndex(rimIndex)
+ const seamMat=clone(panels[0]);seamMat.uniforms.brightness.value=.79
+ seamMat.side=T.DoubleSide
+ const seam=attach(rim,seamMat)
+ layers.push({m:seam})
+ // Separate inner faces with their own normals and dimmed textile. They
+ // share the same vertex weights and wind chain as the outer shell.
+ const inside=layers.slice(0,2).map(({m,pos,sign})=>{
+   const g=m.geometry.clone(),idx=g.index.array
+   for(let k=0;k<idx.length;k+=3)[idx[k+1],idx[k+2]]=[idx[k+2],idx[k+1]]
+   const mat=clone(m)
+   mat.uniforms.brightness.value=.47
+   layers.push({m:attach(g,mat)})
+   return {g,pos,sign,to:g.attributes.position,normal:m.geometry.attributes.normal}
+ })
  function fit(a,top){
-   for(const {m,sign,pos,ref} of layers){
+   const size=pants?a.bottomSize||0:a.topSize||0
+   const ease=1+size*(pants?.061:.056)
+   const topGrade=a.topSize||0
+   for(const {m,sign,pos,ref} of [front,back]){
      for(let k=0;k<pos.count;k++){
-       const n=k*7,x=ref[n],y=ref[n+1],v=ref[n+2],d=ref[n+3],depth=ref[n+4],sleeve=ref[n+5],contact=ref[n+6]
+       const n=k*11,x=ref[n],y=ref[n+1],v=ref[n+2],d=ref[n+3],depth=ref[n+4],sleeve=ref[n+5]
+       const fold=ref[n+6],center=ref[n+7],cuff=ref[n+8],skirt=ref[n+9],ax=ref[n+10]
        let X,Y,Z
        if(pants){
-         // Taper the waistband inside the overlying jacket. Separate the
-         // lower legs progressively so the inseams remain connected.
-         const covered=top!=null?smooth((y+.58)/.63):0
-         const leg=smooth((.19-v)*-7)
-         const scalar=mix(a.across(y),.84+.16*a.b,leg)
-         X=x*scalar+(a.stance(d,y)-d*.286*scalar)*leg
-         X*=1-.09*covered
-         const highWaist=[12,13,15,21,23].includes(top)?.326:.072
-         Y=y+highWaist*(1-smooth(v/.52))+a.lift(d,y)
-         Z=a.stride(d,y)*leg+sign*depth*(1.04+.16*a.b)*(1-.47*covered)
+         const leg=smooth((v-.152)/.213),ankle=smooth((v-.68)/.32)
+         const covered=top!=null?smooth((y+.49)/.61):0
+         const hip=(1+(a.seat-1)*.89)*ease*(1-.061*covered)
+         const scalar=mix(hip,(.84+.16*a.b)*ease,leg)
+         const target=id===38?.246+.021*ankle:.278+.062*ankle
+         X=x*scalar+(a.stance(d,y)-d*target*scalar)*leg
+         const highWaist=(cropped.includes(top)?.374:.068)+Math.max(0,-topGrade)*.046
+         Y=y+highWaist*(1-smooth(v/.52))+a.lift(d,y)-size*.042*v
+         const legCurve=curve((ax-(.233+(id===38?.019:.054)*ankle))/(id===38?.214:.208))
+         const contour=mix(.284*curve(ax/.457),.24*legCurve,leg)
+         const tuck=1-.31*covered
+         const wrap=Math.max(depth*1.12,contour)*(.84+.16*a.b)*ease*tuck
+         const crease=(.015*Math.sin(31*v+7*x)+fold)*bell(y+1.63,.31)*(.4+Math.abs(a.step))
+         Z=a.stride(d,y)*leg+sign*(wrap+crease+fold*.36)
          if(top===10||top===20){
-           // Cloth completely inside a long coat ends at the lining.
-           // Continue the legs into the opening just above the bottom edge.
-           const lining=1.793-length[top]
-           const visible=1-smooth((y-lining+.086)/.247)
+           const lining=1.793-length[top]-topGrade*.055
+           const visible=1-smooth((y-lining+.087)/.249)
            X*=visible;Z*=visible
            Y=Math.min(Y,lining+.155)
          }
        }else{
-         const leg=smooth((-y-.16)/1.68)
-         const waist=smooth((1.39-y)/1.22)
-         const width=mix(a.across(y),a.seat,leg)
-         const outer=mix(a.breadth,a.b,waist)
-         X=mix(x*width,x*outer+(a.arm(d,y)-d*.888*outer)*smooth((1.7-y)/1.56),sleeve)
-         Y=y+.043*a.lean*d*bell(y-1.53,.67)
-         const thickness=mix(.76+.24*width,.83+.17*a.b,sleeve)
-         // The cut edge is open at the waist. Its front and back follow
-         // separate elliptical arcs around the trouser seat, even at the hem.
-         const radius=slip?.7:.683
-         const oval=Math.sqrt(Math.max(0,1-(x/radius)**2))
-         const clearance=contact*oval*.336*thickness
-         const fullness=depth*(slip?1.62:1.24)*thickness
-         let wrap=Math.max(fullness,clearance)+Math.min(fullness,clearance)*.075
-         if(id===16){
-           // Keep fine silk straps on the sloping shoulder, in front of
-           // the chest when viewed from the side.
-           const strap=1-smooth((v-.113)/.088)
-           Y-=.168*(1-smooth(v/.159))
-           wrap+=strap*.206*smooth(v/.052)
+         const body=mix(a.across(y),a.seat,skirt)
+         const hipSpring=id===17||id===19?.119*smooth((.476-y)/.56):0
+         const shape=body*ease*(1-hipSpring)
+         const target=a.arm(d,y)
+         const armScale=(.81+.19*a.b)*ease
+         const armX=target+(x-d*center*cuffWidth[id])*armScale
+         const blend=sleeve*smooth((1.59-y)/.798)
+         X=mix(x*shape,armX,blend)
+         Y=y+.043*(a.lean+.43*a.shift)*d*bell(y-1.53,.67)
+           -size*mix(.055*v,.055*cuff,sleeve)
+         const torsoDepth=.8+.2*body
+         const chest=bell(y-1.154,.419)
+         const volume=.287+.056*chest+.036*bell(y+.19,.51)+.035*skirt+.013*a.breath*chest
+         const bust=sign>0?.058*a.f*chest*bell(Math.abs(x)-.194,.151):0
+         const oval=curve(x/(slip?.681:.668))
+         const wrap=(volume+bust)*oval*torsoDepth
+         const sleeveRound=curve((ax-center)/.108)*(.198+.032*bell(y-.68,.44))
+         const armDepth=Math.max(sleeveRound,depth*.983)*(.881+.119*a.b)
+         const cap=smooth(v/.106)
+         const fullness=depth*(slip?1.39:1.107)*torsoDepth
+         let z=mix(Math.max(fullness,wrap*cap),armDepth,blend)*ease
+         if(id===14){
+           const band=smooth(v/.033)*(1-smooth((v-.066)/.042))
+           z=Math.max(z,(.255+.035*a.b)*band)
          }
-         Z=sign*wrap+a.stride(d,y)*leg*.59+sleeve*a.reach(d,y)
+         if(id===16){
+           const strap=1-smooth((v-.116)/.085)
+           Y-=.136*(1-smooth(v/.159))
+           z+=strap*.104*smooth(v/.043)
+         }
+         const bend=bell(y-.596,.212)*sleeve
+         z+=fold*(.49+.66*skirt)+bend*.017*Math.sin(y*39+ax*13)
+         const swing=a.stride(d,y)*skirt*clamp(Math.abs(x)/.31)
+         Z=sign*z+swing*.574+sleeve*a.reach(d,y)+.021*chest*a.step*x
        }
        pos.setXYZ(k,X+a.axis(Y),a.rise(Y),Z+a.leanZ(Y))
      }
      pos.needsUpdate=true
      m.geometry.computeVertexNormals()
      m.geometry.computeBoundingSphere()
+   }
+   for(let j=0;j<edgeIds.length;j++){
+     const i=edgeIds[j],k=j*3
+     const x=front.pos.getX(i),y=front.pos.getY(i),z1=front.pos.getZ(i),z2=back.pos.getZ(i)
+     edgePos.setXYZ(k,x,y,z1)
+     edgePos.setXYZ(k+1,x+.006*Math.sign(x),y,(z1+z2)*.5)
+     edgePos.setXYZ(k+2,x,y,z2)
+   }
+   edgePos.needsUpdate=true;rim.computeVertexNormals();rim.computeBoundingSphere()
+   for(const {g,pos,sign,to,normal} of inside){
+     for(let k=0;k<pos.count;k++){
+       to.setXYZ(k,pos.getX(k)-.009*normal.getX(k),pos.getY(k)-.009*normal.getY(k),pos.getZ(k)-.009*normal.getZ(k)-.002*sign)
+     }
+     to.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere()
    }
  }
  return {group,fit,layers,dispose(){

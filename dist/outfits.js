@@ -1,5 +1,6 @@
-import {items,part} from './collection.js'
-import {profile,presets,fields,ranges,stances,finishes} from './tailor.js'
+import {items,part} from './collection.js?v=5'
+import {suggest,shareCode,parseLook,draggable} from './stylist.js?v=5'
+import {profile,forms,presets,fields,ranges,stances,finishes} from './tailor.js?v=5'
 
 const slots=['Top','Bottom','Shoes','Socks','Hat','Bag','Watch']
 const price=ids=>'$'+ids.reduce((n,i)=>n+items[i].price,0).toLocaleString('en-US')
@@ -15,14 +16,83 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
  const $=selector=>frame.querySelector(selector)
  const all=selector=>[...frame.querySelectorAll(selector)]
  const history=read('lookFits')
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
  const looks=read('looks').map((ids,n)=>({ids,fit:profile(history[n])}))
    .filter(l=>Array.isArray(l.ids)&&l.ids.length&&unique(l.ids))
  const current=read('fitting')
  let ids=Array.isArray(current)&&current.length&&unique(current)?current:[2,37,40,24]
  let fit=profile(read('body')),slot='Top',editing=-1,notice='',adjusting=false
  const is3D=!!rail.tailor
+ if(read('body')?.idle==null)fit.idle=!reduced&&document.hidden===false
+ let reference=null,mirrored=false,tracking=null
+ const past=[],future=[]
+ const snapshot=()=>({ids:[...ids],fit:profile(fit),slot,editing})
+ function record(before){
+   if(!before||equals(before,snapshot()))return
+   past.push(before)
+   if(past.length>60)past.shift()
+   future.length=0
+ }
+ function rewind(from,to){
+   if(!from.length)return
+   to.push(snapshot())
+   const state=from.pop()
+   ids=state.ids;fit=state.fit;slot=state.slot;editing=state.editing
+   store();update()
+ }
+ function style(i,size){
+   const before=snapshot()
+   editing=-1;put(i)
+   if(items[i].sizes.includes(size))fit.sizes[i]=size
+   record(before);store();enter()
+ }
+ function compare(ref,mirror=false){
+   reference=ref;mirrored=mirror
+   rail.compare?.(ref,mirror)
+   frame.dataset.pair=ref?(mirror?'mirror':'compare'):''
+   update()
+ }
+ function importLook(code){
+   const shared=parseLook(code)
+   if(!shared)return false
+   const before=snapshot()
+   ids=shared.ids;fit=profile({...fit,sizes:shared.sizes})
+   editing=-1;slot=part(items[ids[0]]);adjusting=false
+   record(before);notice='Shared outfit · Undo to return'
+   if(drawer.open)drawer.close()
+   enter()
+   return true
+ }
+ function share(){
+   const local=window.location,web=/^https?:$/.test(local.protocol)
+   const link=(web?local.origin+local.pathname:'')+shareCode(ids,fit)
+   showPanel('share','Share a look','<div class="share-look"><div>'+preview(ids)+'</div><p>Only pieces and their sizes are shared. Your body measurements stay on this device.</p>'+
+    '<label>Look link or code<input spellcheck="false" aria-label="Look link or code"></label><button class="primary wide" data-copy>Copy '+(web?'link':'code')+'</button>'+
+    '<p>Paste a friend’s code or link here to try it on. Local addresses work only on the same device.</p><button class="style-piece wide" data-import>Try on a look</button><p role="status"></p></div>')
+   const input=drawer.querySelector('input')
+   input.value=ids.length?link:''
+   drawer.querySelector('[data-copy]').disabled=!ids.length
+   drawer.querySelector('[data-copy]').onclick=async()=>{
+    input.select()
+    try{await window.navigator.clipboard.writeText(input.value);drawer.querySelector('[role=status]').textContent='Copied'}
+    catch{drawer.querySelector('[role=status]').textContent='Select Copy to share this look.'}
+   }
+   drawer.querySelector('[data-import]').onclick=()=>{if(!importLook(input.value))drawer.querySelector('[role=status]').textContent='That look code is invalid.'}
+ }
+ const selectedSize=p=>fit.sizes[p.i]||p.sizes[Math.floor(p.sizes.length/2)]
  let shown='',lastLook='',lastFit=''
  const scroll=new Map()
+ function wornProfile(state){
+   const sizes={}
+   for(const i of ids){
+     const list=items[i].sizes
+     if(state.sizes[i]&&state.sizes[i]!==list[Math.floor(list.length/2)])sizes[i]=state.sizes[i]
+   }
+   return {...state,sizes}
+ }
+ function isCurrent(look){
+   return same(look.ids,ids)&&equals(wornProfile(look.fit),wornProfile(fit))
+ }
  function store(){
    try{
      localStorage.setItem('forma.1.looks',JSON.stringify(looks.map(l=>l.ids)))
@@ -50,11 +120,14 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
      (is3D&&!motion?'<button data-fit="walk" class="playPiece">'+icon('play')+'Walk</button><button data-fit="wind" class="playPiece">'+windIcon+'Breeze</button>':'')+
      '<button class="round" data-action="zoom" aria-label="Zoom in">'+icon('expand')+'</button>'+
      (is3D?'<button class="round" data-fit="front" aria-label="Front view" title="Front view">'+icon('shrink')+'</button>':'')+'</div>'+
-     '<div class="detail fitting"><div class="fit-title row"><h1>Outfits</h1><button class="inline" data-fit="saved">Saved</button></div>'+
+     '<div class="pair-labels"><span>Current</span><span></span></div>'+
+     '<div class="detail fitting"><div class="fit-title row"><h1>Outfits</h1><div class="history"><button data-fit="undo" aria-label="Undo" title="Undo"><svg viewBox="0 0 24 24"><path d="m9 4-6 6 6 6M3 10h11a6 6 0 0 1 6 6v3"/></svg></button><button data-fit="redo" aria-label="Redo" title="Redo"><svg viewBox="0 0 24 24"><path d="m15 4 6 6-6 6m6-6H10a6 6 0 0 0-6 6v3"/></svg></button></div><button class="inline" data-fit="saved">Saved</button></div>'+
+     '<div class="look-tools">'+(is3D?'<button data-fit="compare">Compare</button><button data-fit="mirror">Mirror</button>':'')+'<button data-fit="complete">Complete look</button><button data-fit="share">Share</button></div>'+
      (is3D?'<button data-fit="adjust" aria-controls="modelPanel" aria-expanded="false">'+fitIcon+'<strong>Adjust mannequin</strong><span></span>'+icon('next')+'</button>':'')+
      '<div class="fit-tabs" role="group" aria-label="Choose clothing or accessories">'+chips(slots,'slot')+'</div>'+
      '<div class="row fit-info"></div><div class="choices"></div>'+
      '<section id="modelPanel" aria-label="Adjust mannequin" hidden>'+
+      '<div class="model-row body-type"><strong>Form</strong><div class="model-chips">'+chips(forms,'form')+(!motion?'<button data-fit="idle">Breathe</button>':'')+'</div></div>'+
       '<div class="row model-head"><strong>Proportions</strong><button class="inline" data-fit="reset">Reset</button></div>'+
       '<div class="model-chips">'+chips(Object.keys(presets),'preset')+'</div>'+
       '<div class="measures">'+fields.map((field,n)=>'<label><span>'+field+'</span><input type="range" min="'+ranges[n][0]+'" max="'+ranges[n][1]+'" step="1" data-measure="'+n+'" aria-label="'+field+'"><output></output></label>').join('')+'</div>'+
@@ -64,6 +137,7 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
      '</section>'+
      '<div class="fit-total"><div class="row"><span aria-live="polite"></span><strong></strong></div>'+
      '<div class="row"><button class="inline" data-fit="new">Clear</button><button class="primary" data-fit="save"></button><button class="primary" data-fit="done" hidden>Back to clothing</button></div></div></div>'
+   draggable(frame,style)
    rail.selectWorn?.(i=>{
      if(!ids.includes(i))return
      slot=part(items[i]);adjusting=false
@@ -79,7 +153,7 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    if(!is3D)return
    const button=$('[data-fit=adjust]')
    button.setAttribute('aria-expanded',String(adjusting))
-   button.querySelector('span').textContent=fit.values[0]+' cm · '+fit.pose
+   button.querySelector('span').textContent=fit.values[0]+' cm · '+fit.form
    all('[data-measure]').forEach((el,i)=>{
      const v=fit.values[i],label=v+(i?'%':' cm')
      if(+el.value!==v)el.value=v
@@ -88,16 +162,26 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
      el.style.setProperty('--ratio',100*(v-el.min)/(el.max-el.min)+'%')
    })
    all('[data-preset]').forEach(b=>b.setAttribute('aria-pressed',equals(fit.values,presets[b.dataset.preset])))
-   for(const attr of ['pose','finish'])all('[data-'+attr+']').forEach(b=>b.setAttribute('aria-pressed',b.dataset[attr]===fit[attr]))
+   $('[data-fit=idle]')?.setAttribute('aria-pressed',fit.idle)
+   for(const attr of ['pose','finish','form'])all('[data-'+attr+']').forEach(b=>b.setAttribute('aria-pressed',b.dataset[attr]===fit[attr]))
    const next=JSON.stringify(fit)
-   if(lastFit!==next){rail.tailor(fit);lastFit=next}
+   if(lastFit!==next){rail.tailor(fit);if(mirrored)rail.compare?.(snapshot(),true);lastFit=next}
  }
  function update(){
    if(!frame.children.length)mount()
    const wanted=ids.find(i=>part(items[i])===slot),item=items[wanted]
-   const saved=looks.some(l=>same(l.ids,ids)&&equals(l.fit,fit))
+   const saved=looks.some(isCurrent)
    const grid=$('.choices')
    const info=$('.fit-info')
+   $('[data-fit=undo]').disabled=!past.length
+   $('[data-fit=redo]').disabled=!future.length
+   $('[data-fit=complete]').disabled=!suggest(ids,fit.form).length
+   if(is3D){
+     const comp=$('[data-fit=compare]'),mirror=$('[data-fit=mirror]')
+     comp.setAttribute('aria-pressed',!!reference&&!mirrored)
+     mirror.setAttribute('aria-pressed',mirrored)
+     $('.pair-labels span:last-child').textContent=mirrored?'Mirror':'Reference'
+   }
    grid.hidden=info.hidden=adjusting
    $('.fit-tabs').hidden=adjusting
    $('#modelPanel').hidden=!adjusting
@@ -109,7 +193,7 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    if(slot!==shown&&!adjusting){
      if(shown)scroll.set(shown,[grid.scrollTop,grid.scrollLeft])
      shown=slot
-     grid.innerHTML=items.filter(p=>part(p)===slot).map(p=>'<button data-wear="'+p.i+'" aria-label="'+p.brand+' '+p.name+'"><img src="'+p.src+'" alt=""><strong>'+p.brand+'</strong><span>'+price([p.i])+'</span></button>').join('')
+     grid.innerHTML=items.filter(p=>part(p)===slot).map(p=>'<button data-wear="'+p.i+'" title="Drag onto the mannequin or select to try on" aria-label="'+p.brand+' '+p.name+'"><img src="'+p.src+'" draggable="false" alt=""><strong>'+p.brand+'</strong><span>'+price([p.i])+'</span></button>').join('')
      const [top,left]=scroll.get(slot)||[0,0]
      grid.scrollTop=top;grid.scrollLeft=left
      const tab=$('[data-slot="'+slot+'"]'),bar=$('.fit-tabs')
@@ -117,8 +201,9 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    }
    if(info.dataset.chosen!==String(wanted)){
      info.dataset.chosen=String(wanted)
-     info.innerHTML=item?'<button data-detail="'+wanted+'"><strong>'+item.brand+'</strong> '+item.name+'</button><button data-wear="'+wanted+'" aria-label="Remove '+item.name+'">'+icon('close')+'</button>':'<span>Choose a piece</span>'
+     info.innerHTML=item?'<button data-detail="'+wanted+'"><strong>'+item.brand+'</strong> '+item.name+'</button>'+(item.sizes.length>1?'<select aria-label="Garment size" class="fit-size">'+item.sizes.map(x=>'<option>'+x+'</option>').join('')+'</select>':'')+'<button data-wear="'+wanted+'" aria-label="Remove '+item.name+'">'+icon('close')+'</button>':'<span>Choose a piece</span>'
    }
+   if($('.fit-size'))$('.fit-size').value=selectedSize(item)
    for(const b of all('.choices [data-wear]'))b.setAttribute('aria-pressed',+b.dataset.wear===wanted)
    $('.fit-total span').textContent=notice||ids.length+(ids.length===1?' piece':' pieces')
    $('.fit-total strong').textContent=price(ids)
@@ -130,7 +215,7 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    $('[data-fit=done]').hidden=!adjusting
    notice=''
    const signature=ids.join(',')+'!'
-   if(signature!==lastLook){rail.look(ids);lastLook=signature}
+   if(signature!==lastLook){rail.look(ids);if(mirrored)rail.compare?.(snapshot(),true);lastLook=signature}
    measures()
  }
  function savedPanel(){
@@ -148,14 +233,16 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    const btn=event.target.closest('button')
    if(!btn)return
    if(btn.dataset.restore!=null){
+     const before=snapshot()
      editing=+btn.dataset.restore
      ids=[...looks[editing].ids];fit=profile(looks[editing].fit)
      slot=part(items[ids[0]]);adjusting=false
-     drawer.close();store();enter()
+     record(before);drawer.close();store();enter()
    }
    if(btn.dataset.delete!=null){
      const n=+btn.dataset.delete
      looks.splice(n,1)
+     for(const it of [...past,...future])it.editing=-1
      if(editing===n)editing=-1
      else if(editing>n)editing--
      store();savedPanel()
@@ -165,37 +252,69 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
  frame.addEventListener('input',e=>{
    const n=e.target.dataset.measure
    if(n==null)return
+   tracking??=snapshot()
    fit.values[+n]=+e.target.value
    measures()
  })
- frame.addEventListener('change',e=>{if(e.target.dataset.measure!=null){store();update()}})
+ frame.addEventListener('change',e=>{
+   if(e.target.dataset.measure!=null){record(tracking);tracking=null;store();update()}
+   if(e.target.matches('.fit-size')){
+     const before=snapshot()
+     fit.sizes[+$('.fit-info').dataset.chosen]=e.target.value
+     record(before);store();update()
+   }
+ })
+ document.addEventListener('keydown',e=>{
+   if(frame.hidden||drawer.open||!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='z')return
+   e.preventDefault();e.shiftKey?rewind(future,past):rewind(past,future)
+ })
  frame.addEventListener('click',event=>{
    const btn=event.target.closest('button')
    if(!btn)return
    const d=btn.dataset
-   if(d.detail!=null)return openProduct(+d.detail)
+   const before=snapshot()
+   if(d.detail!=null)return openProduct(+d.detail,selectedSize(items[+d.detail]))
+   if(d.fit==='undo')return rewind(past,future)
+   if(d.fit==='redo')return rewind(future,past)
+   if(d.fit==='share')return share()
+   if(d.fit==='mirror')return mirrored?compare(null):compare(before,true)
+   if(d.fit==='compare'){
+     if(reference&&!mirrored)return compare(null)
+     const other=looks.find(l=>!isCurrent(l))
+     notice=other?'Comparing with saved look':'Change the left look to compare'
+     return compare(other||before)
+   }
    if(d.fit==='saved')return savedPanel()
    if(d.fit==='turn')return rail.revolve?rail.revolve():rail.spin(Math.PI)
    if(d.fit==='front')return rail.front()
    if(d.fit==='wind')return rail.breeze()
    if(d.fit==='walk')return rail.walk()
    if(d.fit==='adjust'||d.fit==='done')adjusting=!adjusting
+   else if(d.fit==='complete'){
+     const additions=suggest(ids,fit.form)
+     for(const i of additions)put(i)
+     slot=before.slot;notice=additions.length+' suggested · Undo to remove'
+   }
+   else if(d.form)fit.form=d.form
+   else if(d.fit==='idle')fit.idle=!fit.idle
    else if(d.preset)fit.values=[...presets[d.preset]]
    else if(d.pose)fit.pose=d.pose
    else if(d.finish)fit.finish=d.finish
-   else if(d.fit==='reset')fit=profile()
+   else if(d.fit==='reset')fit=profile({form:fit.form,sizes:fit.sizes,idle:fit.idle})
    else if(d.fit==='new'){editing=-1;ids=[];slot='Top'}
    else if(d.fit==='save'){
-     if(!ids.length||looks.some(l=>same(l.ids,ids)&&equals(l.fit,fit)))return
-     const entry={ids:[...ids],fit:profile(fit)}
+     if(!ids.length||looks.some(isCurrent))return
+     const entry={ids:[...ids],fit:wornProfile(profile(fit))}
      if(editing>=0)looks[editing]=entry
      else looks.unshift(entry)
      editing=-1
+     for(const it of [...past,...future])it.editing=-1
    }else if(d.slot)slot=d.slot
    else if(d.wear!=null)put(+d.wear,true)
    else return
+   if(!d.slot&&d.fit!=='save')record(before)
    store();update()
    if(d.fit==='done')$('[data-fit=adjust]').focus({preventScroll:true})
  })
- return {render(){lastLook='';lastFit='';update()},savedPanel,style(i){editing=-1;put(i);store();enter()}}
+ return {render(){lastLook='';lastFit='';update();if(reference)rail.compare?.(mirrored?snapshot():reference,mirrored)},savedPanel,style,importLook}
 }

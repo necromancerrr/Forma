@@ -15,7 +15,8 @@ const {outputFiles} = buildSync({
 const script = '/*' + read('vendor/LICENSE') + '*/\nwindow.embeddedImages=' +
   JSON.stringify(images) + ';\n' + outputFiles[0].text
 const file = read('index.html')
-  .replace('<link rel="stylesheet" href="style.css">', () => '<style>' + read('style.css') + '</style>')
-  .replace('<script type="module" src="app.js"></script>', () => '<script>' + script + '</script>')
-fs.writeFileSync('Forma-V4.html',file)
-console.log('Built Forma-V4.html with ' + Object.keys(images).length + ' images')
+  .replace(/<link rel="(?:module)?preload".*?>/g,'')
+  .replace('<link rel="stylesheet" href="style.css?v=5">', () => '<style>' + read('style.css') + '</style>')
+  .replace('<script type="module" src="app.js?v=5"></script>', () => '<script>' + script + '</script>')
+fs.writeFileSync('Forma-V5.html',file)
+console.log('Built Forma-V5.html with ' + Object.keys(images).length + ' images')

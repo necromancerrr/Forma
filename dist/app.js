@@ -1,7 +1,8 @@
-import {createRail} from './rail.js'
-import {effects,introduction} from './effects.js'
-import {outfitStudio} from './outfits.js'
-import {items,img,rooms,groups,zipper,part} from './collection.js'
+import {roomControls,scanGallery} from './room.js?v=5'
+import {createRail} from './rail.js?v=5'
+import {effects,introduction} from './effects.js?v=5'
+import {outfitStudio} from './outfits.js?v=5'
+import {items,img,rooms,groups,zipper,part} from './collection.js?v=5'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const money=p=>'$'+p.toLocaleString('en-US')
 const icon=name=>'<svg aria-hidden="true"><use href="#'+name+'"/></svg>'
@@ -36,7 +37,7 @@ document.body.dataset.page=page
 change(0)
 const drawer=$('#drawer'), listing=$('#listing'),product=$('#product')
 
-let department=-1,designer=""
+let department=-1,designer="",quick=false
 const read=k=>{try{return JSON.parse(localStorage.getItem('forma.1.'+k))||[]}catch{return []}}
 let favorites=read('hearts'),bag=read('bag'),category='All',sort='edit',size='',zoomed=false,lastPage='wardrobe',scroll=0
 function update(){
@@ -54,6 +55,7 @@ function renderPage(next){
  setTour(false);clearTimeout(spinTimer)
  if(drawer.open)drawer.close()
  const was=page
+ environment.reset()
  if(next==='outfits'&&was==='outfits')return
  if(was==='store'||was==='designers')scroll=listing.scrollTop
  page=next
@@ -95,7 +97,8 @@ function drawListing(){
   const source=items.filter(p=>(!designer||designer===p.brand)&&(department<0||department===p.room))
   const cats=['All',...new Set(source.map(p=>p.category))]
   const departments=designer?'<button class="inline" data-page="store">All designers</button>':['All pieces',...rooms].map((r,i)=>'<button data-department="'+(i-1)+'" aria-pressed="'+(department===i-1)+'">'+r+'</button>').join('')
-  listing.innerHTML='<div class="listHeading"><h1>'+(designer||'Store')+'</h1><label class="sort"><select aria-label="Sort by"><option value="edit">Featured</option><option value="low">Price low to high</option><option value="high">Price high to low</option><option value="name">Designer A–Z</option></select>'+icon('next')+'</label></div><div class="departments">'+departments+'</div><div class="filters">'+cats.map(c=>'<button data-filter="'+c+'" aria-pressed="'+(category===c)+'">'+c+'</button>').join('')+'</div><div class="grid"></div>'
+  listing.innerHTML='<div class="listHeading"><h1>'+(designer||'Store')+'</h1><button class="quick-toggle" data-action="quick" aria-pressed="'+quick+'">Quick shop</button><label class="sort"><select aria-label="Sort by"><option value="edit">Featured</option><option value="low">Price low to high</option><option value="high">Price high to low</option><option value="name">Designer A–Z</option></select>'+icon('next')+'</label></div><div class="departments">'+departments+'</div><div class="filters">'+cats.map(c=>'<button data-filter="'+c+'" aria-pressed="'+(category===c)+'">'+c+'</button>').join('')+'</div><div class="grid"></div>'
+  listing.dataset.quick=quick
   $('.sort select').value=sort
   $('.sort select').onchange=e=>{sort=e.target.value;drawCards()}
   drawCards()
@@ -108,16 +111,28 @@ function drawCards(){
  if(sort==='high')pieces.sort((a,b)=>b.price-a.price)
  if(sort==='name')pieces.sort((a,b)=>a.brand.localeCompare(b.brand))
  $$('.filters button').forEach(b=>b.setAttribute('aria-pressed',category===b.dataset.filter))
- $('.grid').innerHTML=pieces.map((p,i)=>'<article style="--delay:'+Math.min(i,7)*47+'ms"><button class="card" data-item="'+p.i+'"><div class="photo"><img src="'+p.src+'" alt="'+p.color+' '+p.name+'"><img src="'+img(p.id,'b')+'" alt=""></div><div class="cardlabel"><strong>'+p.brand+'</strong><span>'+money(p.price)+'</span></div><p>'+p.name+'</p></button>'+like(p.i)+'</article>').join('')
+ $('.grid').innerHTML=pieces.map((p,i)=>'<article style="--delay:'+Math.min(i,7)*47+'ms"><button class="card" data-item="'+p.i+'"><div class="photo"><img loading="lazy" decoding="async" src="'+p.src+'" alt="'+p.color+' '+p.name+'"><img loading="lazy" decoding="async" src="'+img(p.id,'b')+'" alt=""></div><div class="cardlabel"><strong>'+p.brand+'</strong><span>'+money(p.price)+'</span></div><p>'+p.name+'</p></button>'+like(p.i)+'<div class="quick-bar"><select aria-label="Size for '+p.name+'">'+p.sizes.map((v,n)=>'<option'+(n===Math.floor(p.sizes.length/2)?' selected':'')+'>'+v+'</option>').join('')+'</select><button data-try="'+p.i+'">Try on</button><button data-add-now="'+p.i+'">Add +</button></div></article>').join('')
  update()
 }
-function openProduct(i){
+function quickBuy(btn){
+ const i=+btn.dataset.addNow,p=items[i],size=btn.parentNode.querySelector('select').value
+ if(!p.sizes.includes(size))return
+ const entry=bag.find(e=>e.i===i&&e.size===size)
+ if(entry)entry.qty++
+ else bag.push({i,size,qty:1})
+ update()
+ fx.parcel(p,center(btn.closest('article').querySelector('img')),center($('header [data-action="bag"]')))
+ btn.textContent='Added ✓'
+ clearTimeout(btn.timer)
+ btn.timer=setTimeout(()=>btn.textContent='Add +',1200)
+}
+function openProduct(i,prior){
  const p=items[i]
  if(page!=='product')lastPage=page
  const special=rail.feature&&detailActions(p)
  const wind=rail.breeze&&!reduce.matches&&['Top','Bottom','Socks'].includes(part(p))&&!special
  const sizes=p.sizes,one=sizes.length===1
- size=one?sizes[0]:'';zoomed=false
+ size=one?sizes[0]:sizes.includes(prior)?prior:'';zoomed=false
  renderPage('product')
  rail.inspect(true,i)
  document.title='FORMA® — '+p.brand+' '+p.name
@@ -125,7 +140,14 @@ function openProduct(i){
  '<div class="detail"><div class="detailHead"><button data-action="back" class="icon" aria-label="Close details">'+icon('close')+'</button>'+like(i)+'</div>'+
  '<div class="detailBody"><h1>'+p.brand+'</h1><div class="row titleRow"><span>'+p.name+'</span><span>'+money(p.price)+'</span></div><p class="desc">'+p.description+'</p><div class="spec row"><span>'+p.color+'</span><span>'+p.fabric+'</span></div>'+
  (one?'<div class="oneSize">One size</div>':'<div class="row sizeHeader"><span id="sizeLabel">'+(p.category==='Socks'||p.room===3?'Select EU size':p.id>=36?'Waist (in)':'Select size')+'</span><button data-action="guide" class="inline">Size guide</button></div><div class="sizes" style="grid-template-columns:repeat('+Math.min(sizes.length,6)+',1fr)">'+sizes.map(s=>'<button data-size="'+s+'" aria-pressed="false">'+s+'</button>').join('')+'</div>')+
- '<button data-action="add" class="primary wide">Add to bag '+icon('plus')+'</button><button class="style-piece wide" data-action="style">Style this piece '+icon('next')+'</button><p class="note">'+(one?rooms[p.room]:p.fit+' fit')+' · Concept piece</p></div></div>'
+ (p.room===4&&rail.strap?'<label class="strap">Wrist <input type="range" min="140" max="210" step="5" aria-label="Wrist circumference" value="'+rail.strap(i)+'"><output>'+rail.strap(i)+' mm</output></label>':'')+
+ '<button data-action="add" class="primary wide">Add to bag '+icon('plus')+'</button><button class="style-piece wide" data-action="style">Style this piece '+icon('next')+'</button><p class="note">'+(one?rooms[p.room]:p.fit+' fit')+' · Concept piece</p>'+(p.room===3?'<button class="style-piece wide" data-action="scan">Explore real shoe scans · Online '+icon('expand')+'</button>':'')+'</div></div>'
+ if(p.room===3)product.querySelector('.spec').after(product.querySelector('[data-action=scan]'))
+ if(!one&&size)product.querySelector('[data-size="'+size+'"]').click()
+ if($('.strap input'))$('.strap input').oninput=e=>{
+   rail.strap(i,+e.target.value)
+   $('.strap output').textContent=e.target.value+' mm'
+ }
  update();$('[data-action="back"]').focus({preventScroll:true})
 }
 function showPanel(type,title,content){
@@ -218,6 +240,8 @@ function alignSwitch(){
 }
 window.addEventListener('resize',alignSwitch)
 function switchRoom(r){
+ environment.reset()
+ if(r!==room)fx.slide(.64)
  if(r===room){rail.replay();return}
  rail.switchRoom(r,memory[r])
 }
@@ -264,7 +288,9 @@ function feature(){
  rail.feature(open)
 }
 const actions={
- feature,wind:()=>rail.breeze(),style:()=>builder.style(selected),looks:()=>builder.savedPanel(),
+ scan:()=>scanGallery(drawer,showPanel),
+ quick:()=>{quick=!quick;listing.dataset.quick=quick;$('.quick-toggle').setAttribute('aria-pressed',quick)},
+ feature,wind:()=>rail.breeze(),style:()=>builder.style(selected,size),looks:()=>builder.savedPanel(),
  sound:fx.toggleAudio,fullscreen:fx.fullscreen,skip:()=>intro.skip(),
  autoplay:()=>setTour(!tour),motion,
  next:()=>advance(1),prev:()=>advance(-1),view:()=>openProduct(selected),
@@ -281,7 +307,9 @@ document.addEventListener('click',e=>{
  if(!btn)return
  const d=btn.dataset
  if(d.action!=='autoplay')setTour(false)
- if(d.room!=null)switchRoom(+d.room)
+ if(d.addNow!=null)quickBuy(btn)
+ else if(d.try!=null)builder.style(+d.try,btn.parentNode.querySelector('select').value)
+ else if(d.room!=null)switchRoom(+d.room)
  else if(d.designer)showStore(d.designer)
  else if(d.department!=null){department=+d.department;category='All';drawListing()}
  else if(d.page)d.page==='store'?showStore():renderPage(d.page)
@@ -307,7 +335,7 @@ drawer.addEventListener('click',e=>{
  if(e.target===drawer&&e.clientX<drawer.getBoundingClientRect().left)drawer.close()
 })
 document.addEventListener('keydown',e=>{
- if(drawer.open||e.ctrlKey||e.metaKey||e.altKey||e.target.type==='range')return
+ if(drawer.open||e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey||e.altKey||e.target.type==='range')return
  if(page==='wardrobe'){
   if(e.key===' '&&e.target===document.body){e.preventDefault();setTour(!tour);return}
   setTour(false)
@@ -368,9 +396,18 @@ function fallback(){
 try{rail=createRail($('#rail'),change,openProduct,dir=>switchRoom(wrap(room+dir,rooms.length)),feature,setZoom)}catch(error){
  console.warn('Using the illustrated wardrobe',error);rail=fallback()
 }
+const environment=roomControls(rail,fx)
+drawer.addEventListener('close',()=>{if(!drawer.open&&drawer.dataset.kind==='scan')drawer.replaceChildren()})
 const builder=outfitStudio({rail,icon,read,showPanel,openProduct,go:()=>renderPage('outfits')})
 const intro=introduction(rail,reduce)
 $('.logo').addEventListener('dblclick',()=>intro.replay())
 $('#studio').addEventListener('pointerdown',()=>setTour(false))
 $('#studio').addEventListener('wheel',()=>setTour(false),{passive:true})
 update()
+
+function loadShared(){
+ if(!window.location.hash.startsWith('#look='))return
+ if(builder.importLook(window.location.hash))intro.skip()
+}
+window.addEventListener('hashchange',loadShared)
+loadShared()

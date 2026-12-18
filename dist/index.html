@@ -7,7 +7,13 @@
 <title>FORMA® — The Wardrobe</title>
 <meta name="description" content="Explore a 52-piece edit across five 3D showrooms. Build and save your own looks.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23111' d='M0 0H40V40H0Z'/%3E%3Cpath fill='%23fff' d='M8 6H33V13H16V18H29V24H16V35H8Z'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css">
+<link rel="preload" href="assets/f0.webp" as="image" fetchpriority="high">
+<link rel="preload" href="assets/f1.webp" as="image">
+<link rel="preload" href="assets/f2.webp" as="image">
+<link rel="modulepreload" href="vendor/three.module.min.js">
+<link rel="modulepreload" href="rail.js?v=5">
+<link rel="modulepreload" href="shapes.js">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
@@ -51,6 +57,6 @@
 <div id="intro" hidden><div class="veil"></div><div class="beam"></div><div class="beam"></div><div class="beam"></div><strong>FORMA<sup>®</sup></strong><button data-action="skip">Skip intro <svg><use href="#next"/></svg></button></div>
 <dialog id="drawer" aria-labelledby="drawerTitle"></dialog>
 
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>

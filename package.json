@@ -1,6 +1,6 @@
 {
   "name": "forma",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "private": true,
   "type": "module",
   "description": "Five interactive designer showrooms and an outfit studio, built with Three.js",

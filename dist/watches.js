@@ -26,16 +26,21 @@ const styles = [
 function finish(color,kind='satin'){
   const polish=kind==='polish',brush=kind==='brush',metal=polish||brush
   const glass=kind==='sapphire',leather=kind==='leather',burst=kind==='sunburst'
-  const mat=new T.MeshStandardMaterial({
+  const Material=glass?T.MeshPhysicalMaterial:T.MeshStandardMaterial
+  const mat=new Material({
     color, metalness:polish?.93:brush?.82:burst?.24:.03,
-    roughness:polish?.14:brush?.34:glass?.055:leather?.51:burst?.33:.56,
+    roughness:polish?.14:brush?.34:glass?.003:leather?.51:burst?.33:.56,
     envMapIntensity:metal?1.05:glass?.77:.72
   })
   mat.name=kind
   if(glass){
-    mat.transparent=true
-    mat.opacity=.072
-    mat.depthWrite=false
+    mat.transmission=.90
+    mat.ior=1.76
+    mat.thickness=.019
+    mat.clearcoat=.23
+    mat.clearcoatRoughness=.041
+    mat.color.set(0xffffff)
+    mat.metalness=0
   }
   if(!metal&&!glass&&!burst&&!leather)return mat
   mat.customProgramCacheKey=()=> 'forma-watch-'+kind
@@ -81,8 +86,7 @@ function finish(color,kind='satin'){
     const crystal=`
       float glint=1.-smoothstep(.015,.17,abs(watchX+.23));
       float edge=pow(1.-max(0.,dot(watchV,normal)),3.);
-      diffuseColor.a=.022+.13*glint+.42*edge;
-      outgoingLight=mix(outgoingLight,vec3(.86,.94,1.),.5);
+      outgoingLight+=vec3(.82,.91,1.)*(.038*glint+.095*edge);
     `
     const surface=glass?crystal:burst?sun:leather?hide:softboxes+(brush?satin:'')
     shader.fragmentShader='varying vec3 watchLocal;\n'+shader.fragmentShader.replace(
@@ -808,7 +812,7 @@ export function watch(variant=0){
     thread:finish(id===1?0xb18258:0x667897)
   }
   const g=atelier(root)
-  band(g,id,m)
+  g.pivot('bracelet',()=>band(g,id,m))
   casework(g,id,m)
   const level=id===1?.105:.112
   g.at(0,0,level,0,()=>dial(g,id,m))
@@ -830,4 +834,22 @@ export function tickWatch(group,timeSeconds=0){
       case 'rotor': node.rotation.z=.95*Math.sin(timeSeconds*1.4+.4);break
     }
   }
+}
+
+const bandPositions=new WeakMap()
+export function sizeBand(group,mm=175){
+ const strap=group.getObjectByName('bracelet')
+ if(!strap)return
+ const t=(Math.min(210,Math.max(140,mm))-175)/35
+ for(const mesh of strap.children){
+   const geo=mesh.geometry,p=geo.attributes.position
+   if(!bandPositions.has(geo))bandPositions.set(geo,p.array.slice())
+   const data=bandPositions.get(geo)
+   for(let k=0;k<p.count;k++){
+     const y=data[3*k+1],z=data[3*k+2],d=Math.max(0,Math.abs(y)-.62)
+     p.setXYZ(k,data[k*3],y+Math.sign(y)*d*t*.19,z+d*d*t*.267)
+   }
+   p.needsUpdate=true
+   geo.computeVertexNormals();geo.computeBoundingSphere()
+ }
 }

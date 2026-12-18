@@ -1,8 +1,8 @@
 import {softShadow} from './studio.js'
 import * as T from './vendor/three.module.min.js'
-import {sneaker} from './sneakers.js'
-import {watch,tickWatch} from './watches.js'
-import {groups} from './collection.js'
+import {sneaker} from './sneakers.js?v=5'
+import {watch,tickWatch} from './watches.js?v=5'
+import {groups} from './collection.js?v=5'
 
 const tau=Math.PI*2
 const build=(parent,geometry,material,y)=>{
