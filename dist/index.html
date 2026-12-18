@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#efefed">
+<title>FORMA® — The Wardrobe</title>
+<meta name="description" content="Explore a 12-piece designer edit on a rotating three-dimensional rail.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23111' d='M0 0H40V40H0Z'/%3E%3Cpath fill='%23fff' d='M8 6H33V13H16V18H29V24H16V35H8Z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+ <symbol id="search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="7.6"/><path d="m16.3 16.3 5 5"/></symbol>
+ <symbol id="heart" viewBox="0 0 24 24"><path d="M12 20.8 3.55 12A5.7 5.7 0 0 1 12 4.4 5.7 5.7 0 0 1 20.45 12Z"/></symbol>
+ <symbol id="bag" viewBox="0 0 24 24"><path d="M4.1 7.4h15.8l1.2 14H2.9l1.2-14Z"/><path d="M8.1 9.1V6a3.9 3.9 0 0 1 7.8 0v3.1"/></symbol>
+ <symbol id="prev" viewBox="0 0 24 24"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></symbol>
+ <symbol id="next" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></symbol>
+ <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+ <symbol id="minus" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+ <symbol id="menu" viewBox="0 0 24 24"><path d="M2 8h20M2 16h20"/></symbol>
+ <symbol id="rotate" viewBox="0 0 32 24"><path d="M13 18C6.6 17.45 2 15.2 2 12.2 2 8.9 8.3 6 16 6s14 2.9 14 6.2c0 2.3-3.9 4.5-8.7 5.3M9.8 14l3.8 4-4.7 3"/></symbol>
+ <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+ <symbol id="expand" viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6"/></symbol>
+</svg>
+<header>
+ <button id="mobilemenu" data-action="menu" aria-label="Menu"><svg><use href="#menu"/></svg></button>
+ <button class="logo" data-page="wardrobe" aria-label="Forma home">FORMA<sup>®</sup></button>
+ <nav aria-label="Primary"><button data-page="wardrobe" class="active">Wardrobe</button><button data-page="store">Store</button><button data-page="designers">Designers</button></nav>
+ <div class="tools"><button data-action="search" aria-label="Search"><svg><use href="#search"/></svg></button><button data-action="saved" aria-label="Wishlist"><svg><use href="#heart"/></svg><i id="hasSaved" hidden></i></button><button data-action="bag" aria-label="Shopping bag"><svg><use href="#bag"/></svg><span id="count">0</span></button></div>
+</header>
+<main>
+ <div id="studio"><canvas id="rail" aria-label="3D designer wardrobe. Drag to rotate or use the previous and next controls."></canvas></div>
+ <section id="wardrobe" aria-label="Wardrobe">
+  <button id="previous" class="round" data-action="prev" aria-label="Previous piece"><svg><use href="#prev"/></svg></button>
+  <button id="following" class="round" data-action="next" aria-label="Next piece"><svg><use href="#next"/></svg></button>
+  <div class="caption"><button id="current" data-action="view" aria-live="polite"></button><button class="primary view" data-action="view">View piece <svg><use href="#plus"/></svg></button></div>
+  <div class="foot"><div class="drag-hint"><svg><use href="#rotate"/></svg>Drag to rotate</div><div id="progress"><span>01</span><div id="ticks"></div><span>12</span></div></div>
+ </section>
+ <section id="listing" hidden></section>
+ <section id="product" hidden></section>
+</main>
+<dialog id="drawer" aria-labelledby="drawerTitle"></dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
