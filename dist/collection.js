@@ -1,3 +1,5 @@
+import {shoes} from './sneakers.js'
+import {timepieces} from './watches.js'
 const data = [
 [0,"Saint Laurent","Leather Bomber Jacket",4850,"Black","Jackets","Lambskin leather","Relaxed","Supple black leather gathers at a ribbed waist. The broad collar and dropped shoulders give this flight jacket a rounded profile."],
 [2,"Loro Piana","Suede Field Jacket",6250,"Tobacco","Jackets","Calf suede","Regular","A short field jacket in soft tobacco suede. Two square pockets sit low on the front, balancing the pointed collar."],
@@ -48,11 +50,32 @@ if(window.embeddedImages && typeof URL.createObjectURL==='function'){
    window.embeddedImages[key]=URL.createObjectURL(new Blob([bytes],{type:'image/webp'}))
  }
 }
-export const rooms=['Men','Women','Accessories']
+export const rooms=['Men','Women','Accessories','Sneakers','Watches']
 export const img=(id,side='f')=>{if(id>=24&&id<=27)side='f';return window.embeddedImages?.[side+id+'.webp']||'assets/'+side+id+'.webp'}
 const order=[24,29,32,25,30,35,26,31,34,27,33,28]
-export const items=[...data.slice(0,24),...order.map(id=>data[id])].map(([id,brand,name,price,color,category,fabric,fit,description],i)=>{
- const room=Math.floor(i/12),slot=i%12
- const sizes=room!==2?['XS','S','M','L','XL']:category==='Socks'?['35–38','39–42','43–46']:['One size']
- return {id,brand,name,price,color,category,fabric,fit,description,i,src:img(id),room,slot,sizes}
+const trousers=[
+ [36,'The Row','Pleated Wool Trouser',1490,'Charcoal','Trousers','Wool twill','Relaxed','Pressed pleats open below the waistband. A generous straight leg falls over the shoe.'],
+ [37,'Acne Studios','Loose Five-Pocket Jean',580,'Mid blue','Jeans','Washed denim','Loose','A soft wash brings out the grain of the denim. A low break at the ankle gives these jeans a relaxed line.'],
+ [38,'Loro Piana','Palazzo Trouser',1850,'Ivory','Trousers','Silk and wool','Wide','A deep front pleat adds movement to these high-waisted trousers. The long hem pools gently over a heel.'],
+ [39,'Khaite','Leather Trouser',3400,'Espresso','Trousers','Nappa leather','Straight','Soft espresso leather follows the hip and falls straight from the knee. The lining is smooth silk.']
+]
+function models(set,start,category){
+ return set.map(({brand,name,price,color,fabric,description},j)=>[start+j,brand,name,price,color,category,fabric,'Regular',description])
+}
+// Keep the original indices stable for bags and wishlists on returning devices.
+const all=[...data.slice(0,24),...order.map(id=>data[id]),...trousers,...models(shoes,40,'Sneakers'),...models(timepieces,46,'Watches')]
+export const items=all.map(([id,brand,name,price,color,category,fabric,fit,description],i)=>{
+ const room=id<36?Math.floor(i/12):id<38?0:id<40?1:id<46?3:4
+ const sizes=room===3?['36','37','38','39','40','41','42','43','44','45','46']:
+  category==='Socks'?['35–38','39–42','43–46']:room>=2?['One size']:
+  id>=36?(room===1?['24','26','28','30','32']:['28','30','32','34','36']):['XS','S','M','L','XL']
+ return {id,brand,name,price,color,category,fabric,fit,description,i,src:img(id),room,sizes}
 })
+export const groups=rooms.map((_,r)=>{
+ const list=items.filter(p=>p.room===r)
+ if(r<2){list.splice(3,0,list.pop());list.splice(9,0,list.pop())}
+ list.forEach((p,slot)=>p.slot=slot)
+ return list
+})
+export const zipper=id=>[0,4,7,12,21].includes(id)
+export const part=p=>p.id>=46?'Watch':p.id>=40?'Shoes':p.id>=36?'Bottom':p.id>=32?'Hat':p.id>=28?'Bag':p.id>=24?'Socks':'Top'

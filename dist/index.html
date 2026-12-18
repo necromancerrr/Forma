@@ -5,12 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#efefed">
 <title>FORMA® — The Wardrobe</title>
-<meta name="description" content="Explore a 36-piece designer edit across three rotating wardrobes.">
+<meta name="description" content="Explore a 52-piece edit across five 3D showrooms. Build and save your own looks.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23111' d='M0 0H40V40H0Z'/%3E%3Cpath fill='%23fff' d='M8 6H33V13H16V18H29V24H16V35H8Z'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+ <symbol id="quiet" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5"/></symbol>
+ <symbol id="loud" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q6 7 0 14"/></symbol>
+ <symbol id="shrink" viewBox="0 0 24 24"><path d="M4 10h6V4m4 0v6h6m0 4h-6v6m-4 0v-6H4"/></symbol>
  <symbol id="play" viewBox="0 0 24 24"><path d="M7 4.8 19.5 12 7 19.2Z" fill="currentColor"/></symbol>
  <symbol id="pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14" stroke-width="3.4"/></symbol>
  <symbol id="search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="7.6"/><path d="m16.3 16.3 5 5"/></symbol>
@@ -29,20 +32,23 @@
 <header>
  <button id="mobilemenu" data-action="menu" aria-label="Menu"><svg><use href="#menu"/></svg></button>
  <button class="logo" data-page="wardrobe" aria-label="Forma home">FORMA<sup>®</sup></button>
- <nav aria-label="Primary"><button data-page="wardrobe" class="active">Wardrobe</button><button data-page="store">Store</button><button data-page="designers">Designers</button></nav>
+ <nav aria-label="Primary"><button data-page="wardrobe" class="active">Wardrobe</button><button data-page="store">Store</button><button data-page="designers">Designers</button><button data-page="outfits">Outfits</button></nav>
  <div class="tools"><button data-action="search" aria-label="Search"><svg><use href="#search"/></svg></button><button data-action="saved" aria-label="Wishlist"><svg><use href="#heart"/></svg><i id="hasSaved" hidden></i></button><button data-action="bag" aria-label="Shopping bag"><svg><use href="#bag"/></svg><span id="count">0</span></button></div>
 </header>
 <main>
- <div id="studio"><canvas id="rail" aria-label="3D designer wardrobe. Drag to rotate or use the previous and next controls."></canvas></div>
+ <div id="studio"><div class="set"><div class="stone"></div><div class="loft"></div><div class="velvet"></div></div><canvas id="rail" aria-label="3D designer wardrobe. Drag to rotate or use the previous and next controls."></canvas></div>
  <section id="wardrobe" aria-label="Wardrobe">
+  <div class="modes"><button class="icon" data-action="sound" title="Sound" aria-label="Enable sound" aria-pressed="false"><svg><use href="#quiet"/></svg></button><button class="icon" data-action="fullscreen" aria-label="Full screen" title="Full screen"><svg><use href="#expand"/></svg></button></div>
   <button id="previous" class="round" data-action="prev" aria-label="Previous piece"><svg><use href="#prev"/></svg></button>
   <button id="following" class="round" data-action="next" aria-label="Next piece"><svg><use href="#next"/></svg></button>
   <div class="caption"><button id="current" data-action="view" aria-live="polite"></button><button class="primary view" data-action="view">View piece <svg><use href="#plus"/></svg></button></div>
-  <div class="foot"><div class="switch" role="group" aria-label="Select wardrobe"><span></span><button data-room="0" aria-pressed="true">Men</button><button data-room="1" aria-pressed="false">Women</button><button data-room="2" aria-pressed="false">Accessories</button></div><div class="railTools"><div class="drag-hint"><svg><use href="#rotate"/></svg>Drag to rotate</div><div id="progress"><span>01</span><div id="ticks"></div><span>12</span></div><button class="round auto" data-action="autoplay" aria-pressed="false" aria-label="Play wardrobe tour" title="Play wardrobe tour"><svg><use href="#play"/></svg></button></div></div>
+  <div class="foot"><div class="switch" role="group" aria-label="Select wardrobe"><span></span><button data-room="0" aria-pressed="true">Men</button><button data-room="1" aria-pressed="false">Women</button><button data-room="2" aria-pressed="false">Accessories</button><button data-room="3">Sneakers</button><button data-room="4">Watches</button></div><div class="railTools"><div class="drag-hint"><svg><use href="#rotate"/></svg>Drag to rotate</div><div id="progress"><span>01</span><div id="ticks"></div><span>12</span></div><button class="round auto" data-action="autoplay" aria-pressed="false" aria-label="Play wardrobe tour" title="Play wardrobe tour"><svg><use href="#play"/></svg></button></div></div>
  </section>
  <section id="listing" hidden></section>
  <section id="product" hidden></section>
+ <section id="outfits" aria-label="Outfit builder" hidden></section>
 </main>
+<div id="intro" hidden><div class="veil"></div><div class="beam"></div><div class="beam"></div><div class="beam"></div><strong>FORMA<sup>®</sup></strong><button data-action="skip">Skip intro <svg><use href="#next"/></svg></button></div>
 <dialog id="drawer" aria-labelledby="drawerTitle"></dialog>
 
 <script type="module" src="app.js"></script>

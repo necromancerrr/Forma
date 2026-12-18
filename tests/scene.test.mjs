@@ -21,9 +21,10 @@ const source=fs.readFileSync('dist/rail.js','utf8')
   .replaceAll("from './","from '"+new URL('../dist/',import.meta.url).href)
 const {createRail}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
 
+const {items}=await import('../dist/collection.js')
 for (const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844],[375,667],[812,375]]) {
   test('Motion and hit targets at '+width+' × '+height,()=>{
-    let sel=0,opened=-1,time=0
+    let sel=0,opened=-1,time=0,zoom=1
     const listeners={}
     const canvas={
       clientWidth:width,clientHeight:height,style:{},
@@ -32,7 +33,7 @@ for (const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844],[375,66
       getBoundingClientRect:()=>({left:0,top:0})
     }
     const rail=createRail(canvas,i=>sel=i,i=>opened=i,
-      direction=>rail.switchRoom((Math.floor(sel/12)+3+direction)%3))
+      direction=>rail.switchRoom((items[sel].room+5+direction)%5),null,z=>zoom=z)
     function settle(){
       let n=0
       while(tick&&++n<250){
@@ -42,9 +43,9 @@ for (const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844],[375,66
       }
       assert.ok(n<250,'Animation should settle')
     }
-    function pointer(name,x,y){
+    function pointer(name,x,y,pointerId=1){
       const type='pointer'+name
-      listeners[type]({type,button:0,pointerId:1,clientX:x*width,clientY:y*height})
+      listeners[type]({type,button:0,pointerId,clientX:x*width,clientY:y*height})
     }
     function drag(x,y,xx,yy){
       pointer('down',x,y)
@@ -52,7 +53,8 @@ for (const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844],[375,66
       pointer('up',xx,yy)
       settle()
     }
-    settle()
+    rail.intro(true);settle()
+    rail.intro(true);rail.intro(false);settle()
     drag(.5,.6,.5,.2)
     assert.equal(sel,12)
     rail.switchRoom(2,24)
@@ -62,7 +64,7 @@ for (const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844],[375,66
     settle()
     drag(.6,.4,.2,.4)
     assert.notEqual(sel,0)
-    for(let i=0;i<36;i++){
+    for(let i=0;i<52;i++){
       rail.step(i)
       settle()
       assert.equal(i,sel)
@@ -70,12 +72,12 @@ for (const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844],[375,66
       pointer('down',.5,.43)
       pointer('up',.5,.43)
       settle()
-      assert.equal(opened,i)
+      assert.equal(opened,i,'Pick piece '+i)
       rail.inspect(true,i)
       settle()
       const box=new T.Box3()
       scene.traverseVisible(m=>{
-        if(!m.isMesh||!m.material.uniforms?.tex)return
+        if(!m.isMesh||m.userData.index!==i)return
         const pos=m.geometry.attributes.position
         for(let j=0;j<pos.count;j+=10) {
           const pt=new T.Vector3().fromBufferAttribute(pos,j).applyMatrix4(m.matrixWorld).project(camera)
@@ -83,6 +85,31 @@ for (const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844],[375,66
         }
       })
       assert.ok(!box.isEmpty() && box.min.y>-1 && box.max.y<1 && box.min.x>-1 && box.max.x<1,'Display bounds for '+i)
+      if([0,12,25,40].includes(i)){
+        const target=new T.Box3()
+        const bounds=()=>{
+          target.makeEmpty()
+          scene.traverseVisible(m=>{if(m.isMesh&&m.userData.index===i){
+            m.geometry.computeBoundingBox()
+            target.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld))
+          }})
+          return target.clone()
+        }
+        const closed=bounds()
+        rail.feature(true);settle()
+        assert.ok(!bounds().equals(closed),'Interaction changes the mesh for '+i)
+        rail.feature(false);settle()
+        rail.pack(i);settle()
+        rail.pack(i,true);settle()
+      }
+      if(i===0){
+        pointer('down',.22,.3);pointer('down',.36,.3,2)
+        pointer('move',.68,.3,2)
+        pointer('up',.68,.3,2);pointer('up',.22,.3)
+        settle()
+        assert.equal(zoom,2.65,'Pinch zoom clamps at 2.65')
+        rail.zoom(1);settle()
+      }
       rail.motion(true)
       settle()
       rail.spin(Math.PI)
@@ -92,5 +119,12 @@ for (const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844],[375,66
       rail.inspect(false)
       settle()
     }
+    rail.look([0,36,24,25,26,40,46]);settle()
+    const worn=new Set()
+    scene.traverseVisible(m=>{if(m.userData.index!=null)worn.add(m.userData.index)})
+    assert.deepEqual(worn,new Set([0,36,24,25,26,40,46]))
+    rail.look([14,41,48]);settle()
+    drag(.33,.42,.65,.4)
+    rail.look(null);settle()
   })
 }

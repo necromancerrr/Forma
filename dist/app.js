@@ -1,14 +1,19 @@
 import {createRail} from './rail.js'
-import {items,img,rooms} from './collection.js'
+import {effects,introduction} from './effects.js'
+import {outfitStudio} from './outfits.js'
+import {items,img,rooms,groups,zipper,part} from './collection.js'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const money=p=>'$'+p.toLocaleString('en-US')
 const icon=name=>'<svg aria-hidden="true"><use href="#'+name+'"/></svg>'
 const pad=n=>String(n).padStart(2,'0')
-const slots=12,wrap=n=>(n%slots+slots)%slots
+const wrap=(n,len=groups[room].length)=>(n%len+len)%len
 const reduce=matchMedia('(prefers-reduced-motion: reduce)')
 let selected=0,room=-1,rail,page='wardrobe',tour=null,spinTimer
-const memory=[0,12,24]
+const memory=groups.map(g=>g[0].i)
+const fx=effects(icon,reduce)
+const detailActions=p=>zipper(p.id)?['Unzip','Zip up']:p.category==='Bags'?['Open bag','Close bag']:p.room===3?['Separate','Pair up']:null
 function change(i){
+ if(i!==selected)fx.chime(405,.083)
  selected=i
  const p=items[i]
  memory[p.room]=i
@@ -18,7 +23,8 @@ function change(i){
   $$('.switch button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.room===room))
   const active=$('.switch [aria-pressed="true"]')
   $('.switch span').style.cssText='width:'+active.offsetWidth+'px;transform:translateX('+active.offsetLeft+'px)'
-  $('#ticks').innerHTML=items.filter(t=>t.room===room).map(t=>'<button data-step="'+t.i+'" aria-label="Show '+t.brand+' '+t.name+'"></button>').join('')
+  $('#progress span:last-child').textContent=pad(groups[room].length)
+  $('#ticks').innerHTML=groups[room].map(t=>'<button data-step="'+t.i+'" aria-label="Show '+t.brand+' '+t.name+'"></button>').join('')
  }
 
  $('#current').innerHTML='<h1>'+p.brand+'</h1><p>'+p.name+' <i></i> '+money(p.price)+'</p>'
@@ -26,6 +32,7 @@ function change(i){
  $$('#ticks button').forEach((el,n)=>el.classList.toggle('active',p.slot===n))
  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)$('#current').animate([{opacity:.45,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:300})
 }
+document.body.dataset.page=page
 change(0)
 const drawer=$('#drawer'), listing=$('#listing'),product=$('#product')
 
@@ -53,9 +60,19 @@ function renderPage(next){
  const grid=next==='store'||next==='designers'
  listing.hidden=!grid;product.hidden=next!=='product'
  $('#wardrobe').hidden=next!=='wardrobe'
+ $('#outfits').hidden=page!=='outfits'
+ if(was==='outfits'&&page!=='outfits')rail.look(null)
+ if(page==='outfits'){
+   zoomed=false
+   $('#outfits').replaceChildren()
+   builder.render()
+ }
  $('#studio').hidden=grid
  rail.pause(grid)
  if(page!=='product')rail.inspect(false)
+ if(page==='outfits')rail.zoom(1)
+ if(page!=='product')product.replaceChildren()
+ if(page!=='outfits')$('#outfits').replaceChildren()
  $$('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===(next==='product'?lastPage:page)))
  if(grid){
   drawListing()
@@ -99,16 +116,17 @@ function drawCards(){
 function openProduct(i){
  const p=items[i]
  if(page!=='product')lastPage=page
+ const special=rail.feature&&detailActions(p)
  const sizes=p.sizes,one=sizes.length===1
  size=one?sizes[0]:'';zoomed=false
  renderPage('product')
  rail.inspect(true,i)
  document.title='FORMA® — '+p.brand+' '+p.name
- product.innerHTML='<div class="inspectBar"><button class="playPiece" data-action="motion" aria-pressed="false">'+icon('play')+'<span>'+motionLabel(p)+'</span></button><button class="round" data-action="spin" aria-label="Turn garment around">'+icon('rotate')+'</button><button class="round" data-action="zoom" aria-label="Zoom in">'+icon('expand')+'</button></div>'+
+ product.innerHTML='<div class="inspectBar"><button class="playPiece" data-action="motion" aria-pressed="false">'+icon('play')+'<span>'+motionLabel(p)+'</span></button>'+(special?'<button class="playPiece feature" data-action="feature" aria-pressed="false">'+special[0]+'</button>':'')+'<button class="round" data-action="spin" aria-label="Turn garment around">'+icon('rotate')+'</button><button class="round" data-action="zoom" aria-label="Zoom in">'+icon('expand')+'</button></div>'+
  '<div class="detail"><div class="detailHead"><button data-action="back" class="icon" aria-label="Close details">'+icon('close')+'</button>'+like(i)+'</div>'+
  '<div class="detailBody"><h1>'+p.brand+'</h1><div class="row titleRow"><span>'+p.name+'</span><span>'+money(p.price)+'</span></div><p class="desc">'+p.description+'</p><div class="spec row"><span>'+p.color+'</span><span>'+p.fabric+'</span></div>'+
- (one?'<div class="oneSize">One size</div>':'<div class="row sizeHeader"><span id="sizeLabel">'+(p.category==='Socks'?'Select EU size':'Select size')+'</span><button data-action="guide" class="inline">Size guide</button></div><div class="sizes" style="grid-template-columns:repeat('+sizes.length+',1fr)">'+sizes.map(s=>'<button data-size="'+s+'" aria-pressed="false">'+s+'</button>').join('')+'</div>')+
- '<button data-action="add" class="primary wide">Add to bag '+icon('plus')+'</button><p class="note">'+(one?rooms[p.room]:p.fit+' fit')+' · Concept piece</p></div></div>'
+ (one?'<div class="oneSize">One size</div>':'<div class="row sizeHeader"><span id="sizeLabel">'+(p.category==='Socks'||p.room===3?'Select EU size':p.id>=36?'Waist (in)':'Select size')+'</span><button data-action="guide" class="inline">Size guide</button></div><div class="sizes" style="grid-template-columns:repeat('+Math.min(sizes.length,6)+',1fr)">'+sizes.map(s=>'<button data-size="'+s+'" aria-pressed="false">'+s+'</button>').join('')+'</div>')+
+ '<button data-action="add" class="primary wide">Add to bag '+icon('plus')+'</button><button class="style-piece wide" data-action="style">Style this piece '+icon('next')+'</button><p class="note">'+(one?rooms[p.room]:p.fit+' fit')+' · Concept piece</p></div></div>'
  update();$('[data-action="back"]').focus({preventScroll:true})
 }
 function showPanel(type,title,content){
@@ -125,7 +143,7 @@ function line(p,custom='',controls=''){
  return '<div class="line"><button class="mini" data-item="'+p.i+'"><img src="'+p.src+'" alt="'+p.name+'"></button><div class="info"><button data-item="'+p.i+'"><strong>'+p.brand+'</strong><span>'+p.name+'</span></button>'+custom+'<span>'+money(p.price)+'</span></div>'+controls+'</div>'
 }
 function wishlist(){
- showPanel('saved','Wishlist',favorites.length?'<div class="lines">'+favorites.map(i=>line(items[i],'',like(i))).join('')+'</div>':empty('Your wishlist is empty.','heart'))
+ showPanel('saved','Wishlist','<button class="row openLooks" data-action="looks">Saved outfits '+icon('next')+'</button>'+(favorites.length?'<div class="lines">'+favorites.map(i=>line(items[i],'',like(i))).join('')+'</div>':empty('Your wishlist is empty.','heart')))
 }
 function search(){
  showPanel('search','Search','<label class="input">'+icon('search')+'<input type="search" aria-label="Search by designer, piece or color" placeholder="Designer, piece or color" autocomplete="off"></label><div id="matches" class="lines"></div>')
@@ -147,6 +165,21 @@ function cart(review=false){
   '<div class="lines">'+lines+'</div><div class="summary"><div class="row"><strong>Subtotal</strong><strong>'+money(total)+'</strong></div><p class="note">'+(review?'This is a demo checkout. No payment will be taken and no order will be shipped.':'Concept store · Prices in USD')+'</p><button class="primary wide" data-action="'+(review?'confirm':'review')+'">'+(review?'Complete demo order':'Review bag')+'</button><button class="inline" data-action="'+(review?'bag':'dismiss')+'">'+(review?'Edit bag':'Continue browsing')+'</button></div>':empty('Your bag is empty.','bag'))
  if(scrollBefore&&$('.lines'))$('.lines').scrollTop=scrollBefore
 }
+function focusPoint(){
+ const portrait=innerWidth<760&&innerHeight>540
+ return {x:page==='product'&&!portrait?(innerWidth-$('.detail').offsetWidth)*.5:innerWidth*.5,y:innerHeight*(portrait?.29:.44)}
+}
+function center(el){
+ const r=el.getBoundingClientRect()
+ return {x:r.left+r.width*.5,y:r.top+r.height*.5}
+}
+function removeItem(n){
+ const p=items[bag[n].i],start=center($('[data-remove="'+n+'"]').closest('.line').querySelector('img'))
+ bag.splice(n,1);cart()
+ if(page==='wardrobe')rail.step(p.i)
+ rail.pack?.(p.i,true)
+ fx.parcel(p,start,focusPoint(),true)
+}
 function add(){
  if(!size){
   const label=$('#sizeLabel')
@@ -158,22 +191,27 @@ function add(){
  if(entry)entry.qty++
  else bag.push({i:selected,size,qty:1})
  cart()
+ rail.pack?.(selected)
+ fx.parcel(items[selected],focusPoint(),center($('header [data-action="bag"]')))
 }
 function guide(){
  const p=items[selected],sock=p.category==='Socks',women=p.room===1
- const heads=sock?['EU size','Foot length (cm)'] : ['Size',women?'Bust (in)':'Chest (in)',women?'Bust (cm)':'Chest (cm)']
+ const shoe=p.room===3,waist=p.id>=36&&p.id<=39
+ const heads=waist?['Waist (in)','Waist (cm)']:sock||shoe?['EU size','Foot length (cm)'] : ['Size',women?'Bust (in)':'Chest (in)',women?'Bust (cm)':'Chest (cm)']
  const rows=p.sizes.map((s,i)=>{
+  if(shoe)return [s,((Number(s)-1.5)*2/3).toFixed(1)]
+  if(waist)return [s,Math.round(+s*2.54)]
   if(sock)return [s,['22–24','24.5–26.5','27–29'][i]]
   const low=women?30+2*i:32+3*i,high=low+(women?2:3)
   return [s,low+'–'+high,Math.round(low*2.54)+'–'+Math.round(high*2.54)]
  })
- const intro=sock?'Choose your usual European shoe size. To check the length, measure from heel to longest toe.':'Approximate measurements for this collection. Measure around the fullest part of your '+(women?'bust.':'chest.')
+ const intro=waist?'Measure around your natural waist. Sizes are approximate.':sock||shoe?'Choose your usual European shoe size. To check the length, measure from heel to longest toe.':'Approximate measurements for this collection. Measure around the fullest part of your '+(women?'bust.':'chest.')
  showPanel('guide','Size guide','<div class="guide"><p>'+intro+'</p><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table><p>If you fall between sizes, choose the larger one.</p></div>')
 }
 function menu(){
- showPanel('menu','Menu','<div class="menuLinks"><button data-page="wardrobe">Wardrobe</button><button data-page="store">Store</button><button data-page="designers">Designers</button><button data-action="saved">Wishlist ('+favorites.length+')</button></div>')
+ showPanel('menu','Menu','<div class="menuLinks"><button data-page="wardrobe">Wardrobe</button><button data-page="store">Store</button><button data-page="designers">Designers</button><button data-page="outfits">Outfits</button><button data-action="looks">Saved outfits</button><button data-action="saved">Wishlist ('+favorites.length+')</button></div>')
 }
-function advance(delta){rail.step(room*slots+wrap(items[selected].slot+delta))}
+function advance(delta){rail.step(groups[room][wrap(items[selected].slot+delta)].i)}
 function alignSwitch(){
  const active=$('.switch [aria-pressed="true"]')
  if(!active||page!=='wardrobe')return
@@ -194,12 +232,12 @@ function setTour(on){
  button.setAttribute('aria-label',button.title)
  tour=on?setInterval(()=>{
   if(document.hidden||page!=='wardrobe'||drawer.open)return
-  if(items[selected].slot===slots-1){const next=(room+1)%3;rail.switchRoom(next,next*slots)}
+  if(items[selected].slot===groups[room].length-1){const next=wrap(room+1,rooms.length);rail.switchRoom(next,groups[next][0].i)}
   else advance(1)
  },2450):null
 }
 function motionLabel(p){
- return ({Socks:'Pair dance',Hats:'Hat toss',Bags:'Bag swing',Dresses:'Twirl'})[p.category]||'Runway spin'
+ return ({Sneakers:'Sole flip',Watches:'Movement',Jeans:'Denim swing',Trousers:'Leg swing',Socks:'Pair dance',Hats:'Hat toss',Bags:'Bag swing',Dresses:'Twirl'})[p.category]||'Runway spin'
 }
 function motion(){
  const b=$('[data-action=motion]')
@@ -211,18 +249,32 @@ function motion(){
  label(start)
  if(start)spinTimer=setTimeout(()=>label(false),reduce.matches?350:2600)
 }
+function setZoom(z){
+ zoomed=z>1.01
+ const b=$('#'+page+' [data-action="zoom"]')
+ if(!b)return
+ b.setAttribute('aria-label',zoomed?'Zoom out':'Zoom in')
+ b.innerHTML=icon(zoomed?'minus':'expand')
+}
+function feature(){
+ const b=$('[data-action="feature"]')
+ if(!b){rail.spin(Math.PI);return}
+ const open=b.getAttribute('aria-pressed')!=='true'
+ b.setAttribute('aria-pressed',open)
+ b.textContent=detailActions(items[selected])[Number(open)]
+ rail.feature(open)
+}
 const actions={
+ feature,style:()=>builder.style(selected),looks:()=>builder.savedPanel(),
+ sound:fx.toggleAudio,fullscreen:fx.fullscreen,skip:()=>intro.skip(),
  autoplay:()=>setTour(!tour),motion,
  next:()=>advance(1),prev:()=>advance(-1),view:()=>openProduct(selected),
  saved:wishlist,search,guide,menu,add,bag:()=>cart(),review:()=>cart(true),
  confirm:()=>{bag=[];showPanel('complete','Demo complete','<div class="empty">'+icon('check')+'<p>Your demo is complete.</p><div class="note">No order was placed or payment taken.</div><button class="primary" data-page="wardrobe">Return to wardrobe</button></div>')},
  dismiss:()=>drawer.close(),back:()=>renderPage(lastPage),
  spin:()=>rail.spin(Math.PI),zoom:()=>{
-  zoomed=!zoomed
-  rail.zoom(zoomed?1.38:1)
-  const z=$('[data-action="zoom"]')
-  z.setAttribute('aria-label',zoomed?'Zoom out':'Zoom in')
-  z.innerHTML=icon(zoomed?'minus':'expand')
+  const z=zoomed?1:1.76
+  rail.zoom(z);setZoom(z)
  }
 }
 document.addEventListener('click',e=>{
@@ -248,8 +300,9 @@ document.addEventListener('click',e=>{
   $$('.sizes button').forEach(b=>b.setAttribute('aria-pressed',b===btn))
   $('#sizeLabel').textContent='Size '+size;$('#sizeLabel').style.color=''
  }else if(d.adjust){
-  bag[d.id].qty+=+d.adjust;bag=bag.filter(b=>b.qty>0);cart()
- }else if(d.remove!=null){bag.splice(+d.remove,1);cart()}
+  if(bag[d.id].qty+Number(d.adjust)===0)removeItem(+d.id)
+  else{bag[d.id].qty+=+d.adjust;cart()}
+ }else if(d.remove!=null){removeItem(+d.remove)}
 })
 drawer.addEventListener('click',e=>{
  if(e.target===drawer&&e.clientX<drawer.getBoundingClientRect().left)drawer.close()
@@ -259,13 +312,13 @@ document.addEventListener('keydown',e=>{
  if(page==='wardrobe'){
   if(e.key===' '&&e.target===document.body){e.preventDefault();setTour(!tour);return}
   setTour(false)
-  if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();switchRoom((room+(e.key==='ArrowUp'?2:1))%3);return}
+  if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();switchRoom(wrap(room+(e.key==='ArrowUp'?-1:1),rooms.length));return}
 
  }
  if(e.key==='Escape'&&page!=='wardrobe'){renderPage(page==='product'?lastPage:'wardrobe');return}
  if(e.key==='/'&&e.target.tagName!=='INPUT'){e.preventDefault();search();return}
  if(page==='wardrobe'&&e.key==='Enter'&&e.target===document.body){openProduct(selected);return}
- if((page==='wardrobe'||page==='product')&&['ArrowLeft','ArrowRight'].includes(e.key)){
+ if((page==='wardrobe'||page==='product'||page==='outfits')&&['ArrowLeft','ArrowRight'].includes(e.key)){
    e.preventDefault();const delta=e.key==='ArrowLeft'?-1:1
    if(page==='wardrobe')advance(delta)
    else rail.spin(delta*Math.PI/4)
@@ -281,11 +334,12 @@ function fallback(){
   b.onclick=()=>{if(!moved){if(detail)api.spin(Math.PI);else if(p.i===selected)openProduct(p.i);else api.step(p.i)}}
   stage.append(b);return b
  })
- let detail=false,back=false,zoom=1,startX,moved=false
+ let detail=false,back=false,zoom=1,startX,startY,moved=false
  function draw(){
   stage.classList.toggle('solo',detail)
   images.forEach((b,i)=>{
-   let n=wrap(i-selected+6)-6;if(items[i].room!==room)n=10
+   const half=groups[room].length/2
+   let n=wrap(items[i].slot-items[selected].slot+half)-half;if(items[i].room!==room)n=10
    b.style.setProperty('--x',n);b.style.setProperty('--k',detail?zoom:1-.145*Math.abs(n))
    b.style.zIndex=String(3-Math.abs(n))
    b.style.opacity=Math.abs(n)>(detail?0:2)?0:1
@@ -293,12 +347,31 @@ function fallback(){
    b.querySelector('img').src=img(items[i].id,back&&n===0?'b':'f')
   })
  }
- const api={pause(){},step(i){change(i);draw()},switchRoom(r,i){api.step(i);api.replay()},replay(){if(!reduce.matches)stage.animate([{transform:'translateY(-70%) scale(.82)',opacity:0},{transform:'none',opacity:1}],{duration:720,easing:'cubic-bezier(.2,.9,.3,1)'})},motion(on){if(!on||reduce.matches)return;images[selected].querySelector('img').animate([{transform:'rotateY(0)'},{transform:'translateY(-14%) rotateY(180deg)'},{transform:'rotateY(360deg)'}],{duration:2300})},inspect(open,i=selected){detail=open;zoom=1;back=false;api.step(i)},spin(){back=!back;draw()},zoom(z){zoom=z;draw()}}
- stage.onpointerdown=e=>{startX=e.clientX;moved=false}
- stage.onpointerup=e=>{if(Math.abs(e.clientX-startX)>26){moved=true;detail?api.spin():advance(Math.sign(startX-e.clientX))}}
+ const board=document.createElement('div')
+ board.className='flatLook';board.hidden=true
+ $('#studio').append(board)
+ let looking=false
+ const api={pause(){},look(ids){
+   looking=!!ids
+   board.hidden=!looking;stage.hidden=looking
+   board.innerHTML=ids?ids.map(i=>'<img class="flat'+part(items[i])+'" src="'+items[i].src+'" alt="'+items[i].name+'">').join(''):''
+   board.style.setProperty('--k',1)
+ },intro(on){if(on)api.replay()},step(i){change(i);draw()},switchRoom(r,i){api.step(i);api.replay()},replay(){if(!reduce.matches)stage.animate([{transform:'translateY(-70%) scale(.82)',opacity:0},{transform:'none',opacity:1}],{duration:720,easing:'cubic-bezier(.2,.9,.3,1)'})},motion(on){if(!on||reduce.matches)return;images[selected].querySelector('img').animate([{transform:'rotateY(0)'},{transform:'translateY(-14%) rotateY(180deg)'},{transform:'rotateY(360deg)'}],{duration:2300})},inspect(open,i=selected){detail=open;zoom=1;back=false;api.step(i)},spin(){back=!back;if(looking)board.classList.toggle('reversed');else draw()},zoom(z){zoom=z;if(looking)board.style.setProperty('--k',z);else draw()}}
+ stage.onpointerdown=e=>{startX=e.clientX;startY=e.clientY;moved=false}
+ stage.onpointerup=e=>{
+  const dy=startY-e.clientY,dx=startX-e.clientX
+  if(!detail&&Math.abs(dy)>Math.max(42,Math.abs(dx))){
+    moved=true;switchRoom(wrap(room+Math.sign(dy),rooms.length))
+  }else if(Math.abs(dx)>26){moved=true;detail?api.spin():advance(Math.sign(dx))}
+ }
  draw();return api
 }
-try{rail=createRail($('#rail'),change,openProduct,dir=>switchRoom((room+dir+3)%3))}catch{rail=fallback()}
+try{rail=createRail($('#rail'),change,openProduct,dir=>switchRoom(wrap(room+dir,rooms.length)),feature,setZoom)}catch(error){
+ console.warn('Using the illustrated wardrobe',error);rail=fallback()
+}
+const builder=outfitStudio({rail,icon,read,showPanel,openProduct,go:()=>renderPage('outfits')})
+const intro=introduction(rail,reduce)
+$('.logo').addEventListener('dblclick',()=>intro.replay())
 $('#studio').addEventListener('pointerdown',()=>setTour(false))
 $('#studio').addEventListener('wheel',()=>setTour(false),{passive:true})
 update()

@@ -1,5 +1,7 @@
 import * as T from './vendor/three.module.min.js'
-import {items,img} from './collection.js'
+import {displayRoom,positionDisplay} from './displays.js'
+import {makeFigure} from './figure.js'
+import {items,img,groups,zipper} from './collection.js'
 import {shapes} from './shapes.js'
 
 const TAU=Math.PI*2, N=12, STEP=TAU/N, R=4.53, Z=3.56
@@ -7,7 +9,7 @@ const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v))
 const mix=(a,b,t)=>a+(b-a)*t
 const ease=t=>t*t*(3-2*t)
 const bell=(x,w)=>Math.exp(-(x*x)/(w*w))
-const wrap=v=>(v%N+N)%N
+const wrap=(v,N)=>(v%N+N)%N
 const reduce=window.matchMedia('(prefers-reduced-motion: reduce)')
 const loader=new T.TextureLoader()
 const vec=(x,y,z)=>new T.Vector3(x,y,z)
@@ -17,9 +19,9 @@ const mesh=(geo,mat,parent,x=0,y=0,z=0)=>{
 }
 const heights=[2.9,2.85,2.88,3,2.87,3.12,2.77,2.8,3.08,2.78,3.13,2.83,
  3.0,2.95,3.26,2.82,3.25,3.08,2.94,2.85,3.24,3.0,3.25,2.91,
- 2.42,2.42,2.42,2.42,2.54,2.37,2.35,2.41,1.94,1.9,1.59,1.55]
+ 2.42,2.42,2.42,2.42,2.54,2.37,2.35,2.41,1.94,1.9,1.59,1.55,3.17,3.19,3.18,3.16,2,2,2,2.2,2,2,3,3,3,3,3,3]
 const isSock=id=>id>=24&&id<=27
-const spreadWidth=id=>heights[id]*shapes['f'+id].w/shapes['f'+id].h+(isSock(id)?1.05:0)
+const spreadWidth=id=>id>=46?1.57:id>=40?3.88:heights[id]*shapes['f'+id].w/shapes['f'+id].h+(isSock(id)?1.05:0)
 const bounce=t=>1+2.2*(t-1)**3+1.2*(t-1)**2
 const phase=(value,lo,hi)=>clamp((value-lo)/(hi-lo))
 
@@ -33,8 +35,9 @@ function form(id,front){
  const rows=shape.rows.length,cols=shape.columns,stride=cols+2,len=(rows+2)*stride
  const distances=new Float32Array(len),index=new Int32Array(len).fill(-1)
  const p=[],uv=[],triangles=[],sign=front?1:-1
- const thickness=[.235,.218,.161,.215,.16,.19,.185,.20,.19,.23,.18,.29,
- .32,.32,.32,.32,.43,.45,.45,.48,.64,.73,.61,.61][id-12]
+ const thickness=[.34,.296,.25,.171,.258,.228,.249,.35,.3,.265,.208,.334,
+ .267,.218,.161,.215,.16,.19,.185,.20,.19,.23,.18,.29,
+ .32,.32,.32,.32,.43,.45,.45,.48,.64,.73,.61,.61,.193,.214,.185,.201][id]
  const rx=w/cols,ry=h/rows,diagonal=Math.hypot(rx,ry)
  // Distance to the nearest seam along the grain, cross-grain and diagonals.
  for(let y=0;y<rows;y++){
@@ -46,8 +49,9 @@ function form(id,front){
  const d=distances
  for(let j=stride+1;j<len-stride-1;j++)if(d[j])d[j]=Math.min(d[j-1]+rx,d[j-stride]+ry,d[j-stride-1]+diagonal,d[j-stride+1]+diagonal)
  for(let j=len-stride-2;j>=stride+1;j--)if(d[j])d[j]=Math.min(d[j],d[j+1]+rx,d[j+stride]+ry,d[j+stride+1]+diagonal,d[j+stride-1]+diagonal)
+ const backRows=reverse.rows.map(row=>row.map(u=>u*cols/reverse.columns))
  function backU(y,x){
-  const a=shape.rows[y],b=reverse.rows[y]
+  const a=shape.rows[y],b=backRows[y]
   if(!b.length)return (x+.5)/cols
   let match=0,near=Number.MAX_VALUE
   for(let i=0;i<b.length;i+=2){
@@ -66,14 +70,16 @@ function form(id,front){
    if(!d[j])continue
    const u=(x+.5)/cols,v=(y+.5)/rows
    const rim=!d[j-1]||!d[j+1]||!d[j-stride]||!d[j+stride]
-   const width=id>=32?.74:isSock(id)?.4:id>=28?.32:.24
+   const width=id>=36?.175:id>=32?.74:isSock(id)?.4:id>=28?.32:.24
    const dist=rim?0:clamp((d[j]-.68*Math.min(rx,ry))/width)
    const round=Math.sqrt(1-(1-dist)**2)
-   const fold=id>=24?0:Math.sin(u*33+v*6)*.012+Math.cos(u*52-v*7)*.009
+   const fold=id>=24&&id<36?0:Math.sin(u*33+v*6)*.012+Math.cos(u*52-v*7)*.009
    const depth=id>=28&&id<32?.32+.68*ease(phase(v,.23,.53)):1
-   const skew=id<24?.075*Math.sin(u*8+1)*v*v:0
+   const ax=Math.abs(2*u-1),arm=.57+.29*v
+   const volume=id>=24?1:.67+.33*bell(ax,.51)+.16*bell(ax-arm,.127)-.27*bell(ax-arm+.19,.062)
+   const skew=id<24?.072*Math.sin(u*8+1)*v*v-.07*ax*ax+.091*v*bell(ax-arm,.21):0
    index[j]=p.length/3
-   p.push((u-.5)*w,-v*h,skew+sign*round*(thickness*depth+fold))
+   p.push((u-.5)*w,-v*h,skew+sign*round*(thickness*depth*volume+fold))
    const t=front||isSock(id)?u:1-backU(y,x)
    uv.push(t,1-v)
  }
@@ -107,42 +113,6 @@ function form(id,front){
  return g
 }
 
-function skin(id,front) {
- if(id>=12)return form(id,front)
- const h=heights[id],f=shapes['f'+id],b=isSock(id)?f:shapes['b'+id]
- const w=h*f.w/f.h, sign=front?1:-1,cols=120,rows=48
- const g=new T.BufferGeometry(),p=[],uv=[],indices=[]
- const loft=[.32,.275,.21,.14,.20,.18,.21,.34,.265,.235,.17,.295,.205,.23,.133,.215,.123,.195,.17,.195,.202,.215,.15,.29,
- .24,.24,.24,.24,.44,.46,.48,.42,.55,.68,.61,.66][id]
- for(let i=0;i<=cols;i++){
-   const u=i/cols,x=u*2-1,ax=Math.abs(x),other=isSock(id)?i:cols-i
-   const [ft,fb]=f.profile[i].map(n=>n*.001),[bt,bb]=b.profile[other].map(n=>n*.001)
-   const top=(ft+bt)*.5,bottom=(fb+bb)*.5
-   for(let j=0;j<=rows;j++){
-     const v=.5-.5*Math.cos(Math.PI*j/rows),y=mix(top,bottom,v)
-     const edge=Math.min((1-ax)*.45,(bottom-top)*Math.min(v,1-v))
-     const round=Math.sqrt(clamp(1-(1-clamp(edge/.105))**2))
-     const cuff=.58+.28*y
-     const sleeve=bell(ax-cuff,.135)
-     const volume=id>=24?(.85+.15*bell(x,.6)):(.64+.34*bell(x,.5)+.22*sleeve-.28*bell(ax-(cuff-.19),.059))
-     const folds=.014*Math.sin(x*23+y*7)+.012*Math.sin(x*45+y*3)+sleeve*.023*Math.sin(y*48+x*7)
-     const profile=id>=28&&id<32?(.13+.87*ease(phase(y,.32,.48))):id>=32?(.48+.52*Math.sin(Math.PI*y*.89)):(.69+.31*Math.sin(Math.PI*Math.pow(y,.73)))
-     const body=round*(loft*volume+folds*(id>=24?.18:1))*profile
-     const drape=id>=24?0:(.085*Math.sin(7*x+1.3)*y*y-.09*ax*ax+.13*bell(ax-.78,.19)*y)
-     p.push(x*w*.5,-y*h,sign*body+drape)
-     const ty=front?mix(ft,fb,v):mix(bt,bb,v)
-     uv.push(.5+(((front||isSock(id))?u:1-u)-.5)*.989,1-(.5+(ty-.5)*.989))
-     if(i&&j){
-       const a=i*(rows+1)+j,c=a-rows-1
-       if(front)indices.push(c-1,c,a,a,a-1,c-1)
-       else indices.push(c-1,a,c,c-1,a-1,a)
-     }
-   }
- }
- g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
- g.setIndex(indices);g.computeVertexNormals()
- return g
-}
 const vert=`
 varying vec3 n;
 varying vec3 v;
@@ -157,9 +127,20 @@ function fabric(id,front,render){
  const map=loader.load(img(id,front?'f':'b'),render)
  map.anisotropy=4
  return new T.ShaderMaterial({
-   uniforms:{sway:{value:0},tex:{value:map},brightness:{value:1},gloss:{value:[0,4,7,12,16,21,28,29,30,31].includes(id)?.14:.04}},
-   vertexShader:'uniform float sway;\n'+vert.replace('vec4 p=modelViewMatrix*vec4(position,1.);',
-     'vec3 cloth=position; cloth.z+=sway*pow(1.-uv.y,2.)*sin(uv.x*11.+uv.y*2.); vec4 p=modelViewMatrix*vec4(cloth,1.);'),fragmentShader:`
+   uniforms:{sway:{value:0},fold:{value:0},tex:{value:map},brightness:{value:1},gloss:{value:[0,4,7,12,16,21,28,29,30,31,39].includes(id)?.21:.04}},
+   vertexShader:'uniform float sway; uniform float fold;\n'+vert.replace('vec4 p=modelViewMatrix*vec4(position,1.);',
+     `vec3 cloth=position;
+       float freeEdge=pow(max(0.,1.-uv.y),2.);
+       cloth.x+=sway*freeEdge*(1.+abs(position.x)*.33);
+       cloth.z+=sway*freeEdge*sin(position.x*4.+uv.y*2.);
+       float theta=fold*2.95;
+       float panel=max(0.,abs(cloth.x)-.38);
+       cloth.x+=sign(cloth.x)*panel*(cos(theta)-1.);
+       cloth.z+=panel*sin(theta);
+       float hem=max(0.,-cloth.y-1.55);
+       cloth.y+=hem*(1.-cos(theta));
+       cloth.z-=hem*sin(theta);
+       vec4 p=modelViewMatrix*vec4(cloth,1.);`),fragmentShader:`
    varying vec3 n; varying vec3 v; varying vec2 st;
    uniform sampler2D tex; uniform float brightness; uniform float gloss;
    void main(){
@@ -275,22 +256,102 @@ function clip(mount,metal,id,drop){
  }
 }
 
+// The front panels separate along their seam. Lower vertices remain anchored
+// until the slider reaches them. The lining is recessed behind the opening.
+function fitting(id,cloth,layers,metal){
+ const zip=zipper(id),bag=id>=28&&id<32
+ if(!zip&&!bag)return
+ const h=heights[id],w=spreadWidth(id)
+ const front=layers[0].geometry,reverse=layers[1].geometry
+ const closed=front.index,open=[]
+ const pos=front.attributes.position,raw=pos.array.slice()
+ const rear=reverse.attributes.position,original=rear.array.slice()
+ const seam=x=>x<0
+ const lining=new T.MeshStandardMaterial({color:zip?0x1b191a:0x302522,roughness:.88,side:T.DoubleSide})
+ let slider,inside
+ if(zip){
+  for(let i=0;i<closed.count;i+=3){
+   const a=closed.getX(i),b=closed.getX(i+1),c=closed.getX(i+2)
+   if(seam(pos.getX(a))===seam(pos.getX(b))&&seam(pos.getX(b))===seam(pos.getX(c)))open.push(a,b,c)
+  }
+  inside=mesh(new T.SphereGeometry(1,22,24),lining,cloth,0,-.06,-.032)
+  inside.scale.set(w*.245,h*.406,.124)
+  slider=mesh(new T.BoxGeometry(.058,.135,.041),metal,cloth)
+ }else{
+  inside=mesh(new T.SphereGeometry(1,32,16),lining,cloth)
+  inside.scale.set(w*.465,.16,.746)
+ }
+ const parted= new T.Uint16BufferAttribute(open,1)
+ let last=-1
+ return value=>{
+  if(Math.abs(last-value)<.0001)return
+  const t=ease(value),opening=t>.0001
+  inside.visible=opening
+  if(zip){
+   if(front.index!==(opening?parted:closed))front.setIndex(opening?parted:closed)
+   slider.visible=opening
+   slider.position.set(0,h*(.35-.78*t),.34)
+  }else{
+   inside.position.set(0,h*(.025+.098*t),.06)
+   inside.rotation.x=t*.18
+  }
+  for(let j=0;j<raw.length;j+=3){
+   const x=raw[j],v=-raw[j+1]/h,u=Math.abs(x)/w
+   if(zip){
+    const edge=bell(u,.155),pull=edge*clamp(.17+t*.8-v)*t*(.67+.33*ease(phase(v,0,.18)))
+    pos.array[j]=x+Math.sign(x||1)*w*.145*pull
+    pos.array[j+2]=raw[j+2]+.32*pull
+   }else{
+    const lip=bell(v-.44,.19)*t*clamp(1-u**3*8)
+    pos.array[j+2]=raw[j+2]+.46*lip
+    pos.array[j+1]=raw[j+1]-.29*lip
+    rear.array[j+2]=original[j+2]-.35*lip
+    rear.array[j+1]=original[j+1]+.18*lip
+   }
+  }
+  pos.needsUpdate=true;front.computeVertexNormals()
+  if(!zip){rear.needsUpdate=true;reverse.computeVertexNormals()}
+  last=value
+ }
+}
+function makeSpring(id){
+ const light=[3,14,16,18,22,24,25,26,27,38].includes(id)
+ const stiff=zipper(id)||id===39||id>=28&&id<36
+ const k=light?36:stiff?91:58,damping=light?5.1:stiff?10:7.7
+ let x=0,v=0
+ return (dt,force)=>{
+  if(reduce.matches)return 0
+  // Semi-implicit Euler with a bounded timestep for background-tab recovery.
+  v+=((force*(light?1.24:stiff?.53:.89)-x)*k-damping*v)*dt
+  x+=dt*v
+  if(Math.abs(x)+Math.abs(v)<.00045)x=v=0
+  return x
+ }
+}
+
 function railParts(room,wake){
+ if(room>=3)return displayRoom(room)
  const root=new T.Group(),rig=new T.Group(),rack=[],pickables=[]
  const metal=steel([[.985,.994,1],[1.12,.831,.528],[.78,.89,1.07]][room])
  const wire=new T.MeshBasicMaterial({color:room===1?0xbd9b72:0xb2b2b0})
  const black=new T.MeshStandardMaterial({color:room===1?0x6b4631:0x211e1c,roughness:.48})
  const shade=shadeTex()
  root.add(rig);ceiling(rig,room,metal,wire)
- for(const {id,i,slot} of items.filter(p=>p.room===room)){
+ for(const {id,i,slot} of groups[room]){
    const group=new T.Group(),mount=new T.Group(),cloth=new T.Group()
    group.add(mount,cloth);root.add(group)
    const drop=room===2?(isSock(id)?.66:id<32?.71:.99):.505
    let hook
    if(room===2)clip(mount,metal,id,drop)
-   else hook=hanger(mount,metal,black,id)
+   else if(id>=36){
+    hook=hanger(mount,metal,black,id)
+    mount.children.at(-1).visible=false
+    const width=spreadWidth(id)*.7
+    mesh(new T.BoxGeometry(width,.041,.052),metal,mount,0,-.389)
+    for(const sign of [-1,1])mesh(new T.BoxGeometry(.11,.22,.091),metal,mount,sign*width*.39,-.46,.018)
+   }else hook=hanger(mount,metal,black,id)
    const layers=[],parts=[]
-   const skins=[true,false].map(front=>[skin(id,front),fabric(id,front,wake)])
+   const skins=[true,false].map(front=>[form(id,front),fabric(id,front,wake)])
    for(let n=0;n<(isSock(id)?2:1);n++){
      const piece=new T.Group()
      cloth.add(piece);parts.push(piece)
@@ -299,9 +360,14 @@ function railParts(room,wake){
       l.userData.index=i;layers.push(l);pickables.push(l)
      }
    }
+   if(room===2&&!isSock(id)){
+    const plate=mesh(new T.CylinderGeometry(1.51,1.51,.045,56),new T.MeshStandardMaterial({color:0x88b5c9,transparent:true,opacity:.24,depthWrite:false,roughness:.1}),mount,0,-drop-heights[id]*1.09-.11)
+    const edge=mesh(new T.TorusGeometry(1.501,.012,6,56),metal,mount,0,plate.position.y)
+    edge.rotation.x=Math.PI/2
+   }
    const shadow=mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:shade,transparent:true,depthWrite:false}),root)
    shadow.rotation.x=-Math.PI/2
-   rack.push({group,hook,mount,cloth,layers,parts,shadow,id,i,slot,drop,over:0})
+   rack.push({spring:makeSpring(id),fit:fitting(id,cloth,layers,metal),group,hook,mount,cloth,layers,parts,shadow,id,i,slot,drop,over:0})
  }
  return {room,root,rig,rack,pickables}
 }
@@ -323,6 +389,10 @@ function showcase(o,t){
     part.rotation.y+=d*TAU*ease(phase(t,.27,.83))
     part.rotation.x+=d*.18*s*Math.sin(loop*2)
    }
+ }else if(id>=36){
+   cloth.rotation.y+=TAU*ease(t)
+   cloth.rotation.z+=.14*s*Math.sin(3*loop)
+   cloth.position.y+=.16*pulse
  }else if(id>=32){
    cloth.position.y+=.45*pulse
    cloth.rotation.z+=.24*s*Math.sin(loop)
@@ -341,7 +411,7 @@ function showcase(o,t){
    cloth.position.y+=.09*pulse
  }
 }
-export function createRail(canvas,onChange,onOpen,onVertical){
+export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'})
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(28,1,.1,60)
  scene.add(new T.HemisphereLight(0xffffff,0x8d8a86,2))
@@ -349,6 +419,49 @@ export function createRail(canvas,onChange,onOpen,onVertical){
  let frame,ready=false,sleeping=false
  function wake(){if(!frame&&!sleeping)frame=requestAnimationFrame(draw)}
  const displays=[]
+ let figure,styling=false,feature=false,opened=0,intro=1,clockTimer
+ const touches=new Map()
+ let pinch=null,parcel=null,aimX=0,aimY=0,lensX=0,lensY=0
+ function aim(x,y){
+   const w=compact?width:width-(height<=540?Math.min(365,width*.48):clamp(width*.39,365,535))
+   const h=compact?height*.54:height
+   aimX=clamp((x/w-.5)*1.8,-.65,.65)
+   aimY=clamp((y/h-.5)*1.8,-.72,.72)
+ }
+ function magnify(value){
+   targetZoom=clamp(value,1,2.65)
+   if(targetZoom===1)aimX=aimY=0
+   onZoom?.(targetZoom)
+   wake()
+ }
+ function look(ids){
+   styling=Boolean(ids)
+   if(styling){
+     figure??=makeFigure(i=>{
+       const p=items[i],o=obtain(p.room).rack[p.slot]
+       o.fit?.(0)
+       for(const layer of o.layers||[]){
+        layer.material.uniforms.brightness.value=1
+        layer.material.uniforms.sway.value=0
+        layer.material.uniforms.fold.value=0
+       }
+       return o
+     },heights,spreadWidth)
+     if(!figure.root.parent){
+       retire();scene.add(figure.root)
+       turn=angle=-.18;tilt=targetTilt=0;zoom=targetZoom=1
+     }
+     figure.dress(ids,reduce.matches)
+   }else if(figure?.root.parent){
+     scene.remove(figure.root)
+     turn=angle=tilt=targetTilt=0;zoom=targetZoom=1
+   }
+   active.root.visible=!styling
+   hover=-1;wake()
+ }
+ function slotAt(index){
+   return active.rack[wrap(index,active.rack.length)].i
+ }
  function obtain(n){
    if(!displays[n])displays[n]=railParts(n,wake)
    return displays[n]
@@ -370,7 +483,8 @@ export function createRail(canvas,onChange,onOpen,onVertical){
    const item=items[i]
    if(!item)return
    if(item.room!==active.room){switchRoom(item.room,i,now);return}
-   goal+=wrap(item.slot-goal+N/2)-N/2
+   const N=active.rack.length
+   goal+=wrap(item.slot-goal+N/2,N)-N/2
    if(now || reduce.matches)current=goal
    if(selected!==i){selected=i;onChange(i);kick=reduce.matches?1:0}
    wake()
@@ -378,7 +492,7 @@ export function createRail(canvas,onChange,onOpen,onVertical){
  function retire(){
    if(leaving){scene.remove(leaving.root);leaving=null}
  }
- function switchRoom(n,i=n*N,instant=false){
+ function switchRoom(n,i=groups[n][0].i,instant=false){
    canvas.classList.remove("moving")
    retire()
    if(n!==active.room){
@@ -396,7 +510,8 @@ export function createRail(canvas,onChange,onOpen,onVertical){
     if(!detail||selected!==i){turn=0;angle=reduce.matches?0:-.33;tilt=targetTilt=0;zoom=targetZoom=1}
     step(i,true);retire();stage=1;kick=1
    }
-   motionTime=1;detail=open;hover=-1;drag=null;mouse=0;canvas.style.cursor='grab';canvas.classList.remove('moving');wake()
+   feature=false;opened=0;aimX=aimY=lensX=lensY=0
+   touches.clear();pinch=null;motionTime=1;detail=open;hover=-1;drag=null;mouse=0;canvas.style.cursor='grab';canvas.classList.remove('moving');wake()
  }
  function motion(start){
    if(reduce.matches){if(start)turn+=Math.PI}
@@ -424,9 +539,30 @@ export function createRail(canvas,onChange,onOpen,onVertical){
    kick=reduce.matches?1:Math.min(1,kick+dt/.88)
    angle=mix(angle,turn,glide(19));tilt=mix(tilt,targetTilt,glide(15))
    zoom=mix(zoom,targetZoom,glide(12));pan=mix(pan,mouse,glide(4))
-   const ar=width/height,lookY=mix(-1.79,-1.945,f),D=14.5
+   lensX=mix(lensX,aimX,glide(12));lensY=mix(lensY,aimY,glide(12))
+   const lensMoving=Math.hypot(aimX-lensX,aimY-lensY)>.0005
+   const dx=lensX*(zoom-1)*Math.min(width,height)*.33
+   const dy=lensY*(zoom-1)*height*(compact?.18:.34)
+   const ar=width/height,D=14.5
+   if(styling){
+     const moving=figure.draw(dt,angle,tilt,reduce.matches)
+     camera.position.set(0,.21,D)
+     camera.lookAt(0,-.02,0)
+     const side=compact?0:height<=540?Math.min(365,width*.48):clamp(width*.39,365,535)
+     const span=Math.max(7.2*height/(compact?Math.max(148,height*.54-119):Math.max(150,height-185)),4.38*height/(width-side))
+     camera.fov=360/Math.PI*Math.atan(span/(D*2*zoom))
+     camera.setViewOffset(width,height,side*.5+dx,(compact?.23*height-12:0)+dy,width,height)
+     camera.updateProjectionMatrix();renderer.render(scene,camera)
+     if(moving||lensMoving||Math.abs(angle-turn)>.0002||Math.abs(tilt-targetTilt)>.0002||Math.abs(zoom-targetZoom)>.001)wake()
+     return
+   }
+   const lookY=mix(r>=3?-1.945:-1.79,-1.945,f)
+   const N=active.rack.length,STEP=TAU/N
+   intro=Math.min(1,intro+dt/2.03)
+   opened=mix(opened,Number(feature),glide(7.5))
+   if(Math.abs(opened-Number(feature))<.001)opened=Number(feature)
    const transit=Math.sin(Math.PI*stage)**2
-   const el=mix(-.015,0,f)+.045*transit
+   const el=mix(r===3?.187:r===4?.084:-.015,0,f)+.045*transit+.14*(1-intro)
    camera.position.set((1-f)*pan*.21+transit*(r===1?1.05:-.5),lookY+Math.sin(el)*D,Math.cos(el)*D)
    camera.lookAt(0,lookY,0)
    const span=Math.max(height<570?10.35:8.82,Math.min(compact?11.4:13.3,13.55/ar),5.16/ar)
@@ -435,10 +571,10 @@ export function createRail(canvas,onChange,onOpen,onVertical){
    const id=items[selected].id,h=heights[id],sw=spreadWidth(id)
    const displayHeight=Math.max(h,id>=32?sw*.87:0)+.25
    const detailSpan=Math.max(displayHeight*height/room,(sw+.25)*height/((width-side)*.77))*D/(D-Z)/zoom
-   const lift=1+transit*.14
+   const lift=1+transit*.14+.27*(1-ease(intro))
    camera.fov=360/Math.PI*Math.atan(mix(span*lift,detailSpan*(1+.17*Math.sin(Math.PI*motionTime)**2),f)/(D*2))
-   const cy=mix(compact?.397:.421,compact?.27+15/height:.5,f)
-   camera.setViewOffset(width,height,side*.5*f,(.5-cy)*height,width,height)
+   const cy=mix(r>=3?.422:compact?.397:.421,compact?.27+15/height:.5,f)
+   camera.setViewOffset(width,height,side*.5*f+dx,(.5-cy)*height+dy,width,height)
    camera.updateProjectionMatrix()
    if(leaving){
      const out=ease(phase(stage,0,.43))
@@ -447,10 +583,10 @@ export function createRail(canvas,onChange,onOpen,onVertical){
      if(out>=1)retire()
    }
    const {root,rig,rack}=active
-   const enter=phase(stage,.28,1)
+   const enter=Math.min(phase(stage,.28,1),ease(phase(intro,0,.84)))
    const fall=1-bounce(enter)
    root.visible=enter>0
-   root.position.set(0,fall*(r===0?8.5:r===1?7.4:7.75),-2.1*(1-enter)**2)
+   root.position.set(0,r>=3?0:fall*(r===0?8.5:r===1?7.4:7.75),-2.1*(1-enter)**2)
    root.rotation.set(.095*fall,r===1?-.72*fall:0,r===0?.025*fall:0)
    root.scale.setScalar(1-(r===2?.54:.13)*(1-enter)**2)
    rig.visible=f<.996
@@ -464,10 +600,20 @@ export function createRail(canvas,onChange,onOpen,onVertical){
      rig.matrix.makeScale(1,1,k).multiply(new T.Matrix4().makeRotationY(theta)).multiply(new T.Matrix4().makeScale(1,1,1/k))
      rig.matrix.setPosition(rig.position);rig.matrixWorldNeedsUpdate=true
    }
+   if(parcel){
+     parcel.t+=dt/.69
+     if(parcel.t>=1)parcel=null
+   }
+   let springing=false
    for(const o of rack){
      const {group,cloth,layers,shadow,hook,mount,id,i,slot,drop,parts}=o
      const a=(slot-current)*STEP+spin,cos=Math.cos(a),sin=Math.sin(a),here=selected===i
      const weight=bell(Math.acos(clamp(cos,-1,1)),.32)
+     if(r>=3){
+       o.over=mix(o.over,hover===i&&!drag?1:0,glide(11))
+       positionDisplay(o,{a,f,here,angle,tilt,enter,motion:here?motionTime:1,open:opened,clock:time/1000})
+       continue
+     }
      group.visible=here||f<.996
      if(!group.visible){shadow.visible=false;continue}
      o.over=mix(o.over,hover===i&&!drag?1:0,glide(11))
@@ -478,12 +624,15 @@ export function createRail(canvas,onChange,onOpen,onVertical){
      group.position.set(R*sin*(1+shift*1.95),shift*4.9+over*.055+1.6*ripple,Z*cos-shift*4+over*.21)
      const yaw=Math.atan2(sin*.78,cos)+.052*Math.sin(2*a)
      group.rotation.y=yaw
-     group.rotation.z=(clamp(velocity*.017,-.12,.12)*cos+spring*.14)*(1-f)
+     const inertia=o.spring(dt,clamp(velocity*.03,-.21,.21)*cos+spring*.32+over*pan*.15+(here?.19*Math.sin(motionTime*TAU):0))
+     if(Math.abs(inertia)>.0002)springing=true
+     group.rotation.z=(inertia*.63+spring*.071)*(1-f)
+     o.fit?.(here?opened*f:0)
      if(hook)hook.rotation.y=Math.atan2(sin*.8,cos)-yaw
      mount.position.y=5.2*f;mount.visible=f<.994
      const accessory=r===2, socks=isSock(id)
-     cloth.rotation.set(here?tilt*f:0,(here?angle*f:0)+spring*(r===1?.64:.27)+over*.068*sin,0)
-     cloth.position.set(0,0,(.2*weight)*(1-f))
+     cloth.rotation.set(here?(tilt+(id>=28&&id<=31?.54*opened:0))*f:0,(here?angle*f:0)+spring*(r===1?.64:.27)+over*.068*sin,0)
+     cloth.position.set(over*.072*sin,0,(.26*weight+over*.31)*(1-f))
      const scale=1+((accessory?-.12:-.09)+(accessory?.20:.148)*weight+.025*over)*(1-f)
      cloth.scale.setScalar(scale)
      cloth.position.y=mix(-drop-heights[id]*.5*scale,-1.945,f)
@@ -501,9 +650,19 @@ export function createRail(canvas,onChange,onOpen,onVertical){
      }
      if(here&&motionTime<1)showcase(o,motionTime)
      const light=mix(.77+.19*cos+.04*weight+over*.058,1,f)
+     let fold=0
+     if(parcel?.i===i){
+       const u=parcel.back?1-parcel.t:parcel.t
+       fold=Math.sin(Math.PI*u)**2
+       cloth.rotation.y+=fold*.35
+       cloth.rotation.z-=fold*.13
+       cloth.position.y+=fold*.21
+       cloth.scale.multiplyScalar(1-fold*.109)
+     }
      for(const l of layers){
+       l.material.uniforms.fold.value=accessory?0:fold
        l.material.uniforms.brightness.value=light
-       l.material.uniforms.sway.value=accessory?0:.06*spring+clamp(velocity*.009,-.085,.085)+.11*Math.sin(motionTime*TAU)*Number(here)
+       l.material.uniforms.sway.value=accessory?0:inertia*.61
      }
      shadow.visible=f<.99
      shadow.position.set(group.position.x+.06,-3.95,group.position.z)
@@ -512,34 +671,53 @@ export function createRail(canvas,onChange,onOpen,onVertical){
    }
    renderer.render(scene,camera)
    if(!ready){ready=true;canvas.classList.add('ready')}
-   animating=stage<1||kick<1||motionTime<1||Math.abs(velocity)>.0005||(!drag&&goal!==current)||focus!==Number(detail)||Math.abs(turn-angle)>.0002||Math.abs(tilt-targetTilt)>.0002||Math.abs(targetZoom-zoom)>.001||Math.abs(mouse-pan)>.005||rack.some(o=>o.group.visible&&Math.abs(o.over-Number(hover===o.i&&!drag))>.001)
+   animating=parcel!==null||lensMoving||springing||intro<1||opened!==Number(feature)||stage<1||kick<1||motionTime<1||Math.abs(velocity)>.0005||(!drag&&goal!==current)||focus!==Number(detail)||Math.abs(turn-angle)>.0002||Math.abs(tilt-targetTilt)>.0002||Math.abs(targetZoom-zoom)>.001||Math.abs(mouse-pan)>.005||rack.some(o=>o.group.visible&&Math.abs(o.over-Number(hover===o.i&&!drag))>.001)
    if(animating)wake()
+   else if(r===4&&!reduce.matches&&!clockTimer&&typeof document.hidden==='boolean'){
+     clockTimer=setTimeout(()=>{clockTimer=null;if(active.room===4&&!styling&&!document.hidden)wake()},detail?66:1000)
+   }
  }
  function pick(e){
-   if(detail)return selected
+   if(detail||styling)return selected
    if(stage<.65)return -1
    const rect=canvas.getBoundingClientRect()
    cast.setFromCamera({x:2*(e.clientX-rect.left)/width-1,y:1-2*(e.clientY-rect.top)/height},camera)
    // Include the negative space inside a handbag handle or between two socks.
    const center=active.rack[items[selected].slot]
-   if(center&&Math.abs(current-goal)<.2&&center.id>=24&&center.id<32){
+   if(center&&Math.abs(current-goal)<.2&&(center.id>=24&&center.id<32||center.id>=36)){
       const local=cast.ray.clone().applyMatrix4(center.cloth.matrixWorld.clone().invert())
       const h=heights[center.id],w=spreadWidth(center.id)
       if(local.intersectsBox(new T.Box3(vec(-w*.35,-h*.45,-.16),vec(w*.35,h*.4,.16))))return selected
    }
-   const hit=cast.intersectObjects(active.pickables,false)[0]
+   const hit=cast.intersectObjects(active.pickables.filter(m=>active.rack[items[m.userData.index].slot].group.visible),false)[0]
    return hit?.object.userData.index??-1
  }
  canvas.addEventListener('webglcontextrestored',wake)
  canvas.addEventListener('pointerdown',e=>{
-    if(e.button!==0||drag)return
+    if(e.button!==0)return
     canvas.setPointerCapture(e.pointerId)
+    touches.set(e.pointerId,e)
+    if(drag){
+      if((detail||styling)&&touches.size===2){
+        const [a,b]=touches.values()
+        pinch={z:targetZoom,d:Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY))}
+        drag.moved=true
+      }
+      return
+    }
     drag={id:e.pointerId,x:e.clientX,y:e.clientY,last:e.clientX,t:performance.now(),speed:0,pos:current,turn,tilt,moved:false}
     canvas.classList.add('moving');hover=-1;wake()
  })
  canvas.addEventListener('pointermove',e=>{
+   if(touches.has(e.pointerId))touches.set(e.pointerId,e)
+   if(pinch){
+    const [a,b]=touches.values()
+    if(a&&b){aim((a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2);magnify(pinch.z*Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)/pinch.d)}
+    return
+   }
    if(!drag){
-    if(e.pointerType==='mouse'&&!detail){
+    if(e.pointerType==='mouse'&&targetZoom>1){aim(e.clientX,e.clientY);wake()}
+    if(e.pointerType==='mouse'&&!detail&&!styling){
       hover=pick(e);canvas.style.cursor=hover===-1?'grab':'pointer'
       mouse=reduce.matches?0:e.clientX/width*2-1;wake()
     }
@@ -549,9 +727,9 @@ export function createRail(canvas,onChange,onOpen,onVertical){
    const dx=e.clientX-drag.x,dy=e.clientY-drag.y,now=performance.now()
    drag.moved ||= Math.hypot(dx,dy)>5
    if(!drag.moved)return
-   if(!detail&&!drag.axis)drag.axis=Math.abs(dy)>Math.abs(dx)*1.25?'y':'x'
+   if(!detail&&!styling&&!drag.axis)drag.axis=Math.abs(dy)>Math.abs(dx)*1.25?'y':'x'
    if(drag.axis==='y')return
-   if(detail){
+   if(detail||styling){
     turn=drag.turn+dx/Math.min(width,800)*TAU
     targetTilt=clamp(drag.tilt+dy/height*1.55,-.65,.65)
    }else{
@@ -559,22 +737,26 @@ export function createRail(canvas,onChange,onOpen,onVertical){
     current=drag.pos-dx/unit
     drag.speed=mix(drag.speed,(drag.last-e.clientX)/Math.max(8,now-drag.t)/unit,.5)
     drag.last=e.clientX;drag.t=now
-    step(active.room*N+wrap(Math.round(current)))
+    step(slotAt(Math.round(current)))
    }
    wake()
  })
  function release(e){
+   touches.delete(e.pointerId)
+   if(pinch){pinch=drag=null;canvas.classList.remove("moving");wake();return}
    if(!drag||drag.id!==e.pointerId)return
    const d=drag;drag=null;canvas.classList.remove('moving')
    if(d.axis==='y'){
      const delta=d.y-e.clientY
      if(e.type==='pointerup'&&Math.abs(delta)>48)onVertical?.(Math.sign(delta))
    }else if(d.moved){
-     if(!detail){
+     if(!detail&&!styling){
        const speed=performance.now()-d.t>90?0:d.speed
-       step(active.room*N+wrap(Math.round(current+clamp(speed*145,-2,2))))
+       step(slotAt(Math.round(current+clamp(speed*145,-2,2))))
      }
-   }else if(e.type==='pointerup'&&!detail){
+   }else if(e.type==='pointerup'&&detail){
+     onFeature?.()
+   }else if(e.type==='pointerup'&&!styling){
      const id=pick(e)
      if(id===selected)onOpen(id)
      else if(id>=0)step(id)
@@ -584,12 +766,19 @@ export function createRail(canvas,onChange,onOpen,onVertical){
  canvas.addEventListener('pointerup',release);canvas.addEventListener('pointercancel',release)
  canvas.addEventListener('pointerleave',()=>{hover=-1;mouse=0;wake()})
  canvas.addEventListener('wheel',e=>{
-  if(detail||drag||e.ctrlKey)return
+  if(drag)return
+  if(detail||styling){e.preventDefault();aim(e.clientX,e.clientY);magnify(targetZoom*Math.exp(-e.deltaY*.002));return}
+  if(e.ctrlKey)return
   const dx=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY
   if(Math.abs(dx)<4)return
   e.preventDefault()
-  if(!canvas.lastWheel||performance.now()-canvas.lastWheel>380){step(active.room*N+wrap(goal+Math.sign(dx)));canvas.lastWheel=performance.now()}
+  if(!canvas.lastWheel||performance.now()-canvas.lastWheel>380){step(slotAt(goal+Math.sign(dx)));canvas.lastWheel=performance.now()}
  },{passive:false})
  window.addEventListener('resize',size);size()
- return {step,switchRoom,motion,replay,inspect,spin(delta){turn+=delta;targetTilt=0;wake()},zoom(z){targetZoom=z;wake()},pause(v){sleeping=v;if(!v)wake()}}
+ document.addEventListener?.('visibilitychange',wake)
+ return {step,switchRoom,motion,replay,inspect,look,
+ pack(i,back=false){if(!reduce.matches&&selected===i&&!styling){parcel={i,t:0,back};wake()}},
+ feature(on){feature=on;wake()},
+ intro(start){intro=start&&!reduce.matches?0:1;stage=1;wake()},
+ spin(delta){turn+=delta;targetTilt=0;wake()},zoom:magnify,pause(v){sleeping=v;if(!v)wake()}}
 }

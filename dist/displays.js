@@ -1,0 +1,92 @@
+import * as T from './vendor/three.module.min.js'
+import {sneaker} from './sneakers.js'
+import {watch,tickWatch} from './watches.js'
+import {groups} from './collection.js'
+
+const tau=Math.PI*2
+const build=(parent,geometry,material,y)=>{
+ const m=new T.Mesh(geometry,material)
+ m.position.y=y
+ parent.add(m)
+ return m
+}
+function plinth(parent,fine){
+ const top=new T.MeshStandardMaterial({color:fine?0x30292a:0x303338,roughness:fine?.96:.54})
+ const rim=new T.MeshStandardMaterial({color:fine?0xc1935b:0x7a838d,metalness:.47,roughness:.29})
+ const light=new T.MeshBasicMaterial({color:fine?0xf6d9a1:0xddf6ff})
+ const radius=fine?1.04:1.89
+ function disc(r,y,h,mat){
+  return build(parent,new T.CylinderGeometry(r,r,h,96),mat,y)
+ }
+ disc(radius,-.13,.24,top)
+ disc(radius+.01,-.195,.036,rim)
+ disc(radius+.008,-.071,.023,light)
+ disc(radius*.85,-.32,.18,top)
+ for(const k of [.86,.96]){
+  const ring=build(parent,new T.TorusGeometry(radius*k,k===.86?.006:.012,6,96),k===.86?rim:light,0)
+  ring.rotation.x=Math.PI/2
+ }
+ if(!fine){
+  // Machine-cut radial notches are one instanced draw per turntable.
+  const marks=new T.InstancedMesh(new T.BoxGeometry(.011,.012,.072),rim,60)
+  const m=new T.Matrix4()
+  for(let j=0;j<60;j++){
+   const a=tau*j/60
+   marks.setMatrixAt(j,m.makeRotationY(a).setPosition(radius*.91*Math.sin(a),0,radius*.91*Math.cos(a)))
+  }
+  parent.add(marks)
+ }
+}
+
+export function displayRoom(room){
+ const root=new T.Group(),rig=new T.Group(),rack=[],pickables=[]
+ const fine=room===4
+ root.add(rig)
+ for(const {id,i,slot} of groups[room]){
+  const group=new T.Group(),cloth=new T.Group(),base=new T.Group()
+  root.add(group);group.add(cloth,base)
+  plinth(base,fine)
+  const primary=fine?watch(id-46):sneaker(id-40)
+  const parts=fine?[primary]:[primary,primary.clone()]
+  if(!fine)parts[1].scale.z=-1
+  cloth.add(...parts)
+  cloth.traverse(m=>{
+   if(m.isMesh){m.userData.index=i;pickables.push(m)}
+  })
+  rack.push({group,cloth,parts,base,over:0,i,slot,id})
+ }
+ return {room,root,rig,rack,pickables}
+}
+
+export function positionDisplay(o,{a,f,here,angle,tilt,enter,motion,open,clock}){
+ const {group,base,cloth,parts,id,slot,over}=o
+ const fine=id>=46,cos=Math.cos(a),sin=Math.sin(a),out=here?0:f
+ const x=sin*(fine?3.59:4.69),z=3.56-(1-cos)*3.8
+ const near=cos**5,split=here?open:0
+ const pulse=Math.sin(motion*Math.PI)**2
+ group.visible=(here||f<.998)&&cos>-.15
+ if(!group.visible)return
+ const arrive=Math.min(1,enter*1.24-.045*(slot%5))
+ const drop=(1-arrive)**3
+ group.position.set(x*(1+out),-1.945+drop*(fine?5:-4)-out*6+over*.12,z+over*.37-4*out)
+ group.scale.setScalar(1+(.125*near-.27*(1-near))*(1-f))
+ base.position.y=(fine?-1.67:-.75)-4*f
+ base.visible=f<.84
+ base.rotation.y=a+drop*2
+ cloth.rotation.set((here?tilt*f:0)+(fine?-.055:.095)*(1-f),
+   (here?angle*f:0)+sin*.38+drop*(fine?Math.PI:tau)+motion*tau+over*.22,0,'YXZ')
+ cloth.position.set(0,over*.035+pulse*.19,0)
+ if(fine){
+  tickWatch(parts[0],clock)
+  cloth.rotation.z=-.09*(1-f)+.28*Math.sin(tau*motion)*pulse
+  cloth.rotation.x+=pulse*.49
+  return
+ }
+ for(let j=0;j<2;j++){
+  const shoe=parts[j],d=j?1:-1
+  const s=f*(split*.81+.12)+pulse*.55
+  shoe.position.set(d*(.42+s*.36),-.72+.187*f+d*(s*.61+f*.061),-d*(.488+s*.24))
+  shoe.rotation.set(.11+d*s*.14,.48-d*(.11+s*.31),d*(.035+s*.32),'YXZ')
+  shoe.rotation.x+=pulse*(j?1.45:-.94)
+ }
+}
