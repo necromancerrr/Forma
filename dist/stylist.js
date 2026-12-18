@@ -1,4 +1,4 @@
-import {items,part} from './collection.js?v=5'
+import {items,part} from './collection.js?v=6'
 
 // Curated pairings, ordered by garment cut. The first matching look supplies
 // only missing categories, preserving every piece the wearer already chose.

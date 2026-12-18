@@ -14,20 +14,6 @@ export function effects(icon,reduce){
   osc.connect(gain);gain.connect(audio.destination)
   osc.start();osc.stop(now+duration)
  }
- function slide(seconds){
-  if(!enabled||!audio)return
-  const now=audio.currentTime
-  const buffer=audio.createBuffer(1,Math.ceil(seconds*audio.sampleRate),audio.sampleRate)
-  const out=buffer.getChannelData(0)
-  let previous=0
-  for(let i=0;i<out.length;i++){
-   previous=.94*previous+.06*(Math.random()-.5)
-   out[i]=.28*previous*Math.sin(Math.PI*i/out.length)
-  }
-  const source=audio.createBufferSource()
-  source.buffer=buffer;source.connect(audio.destination);source.start(now)
-  chime(225,.095)
- }
  function toggleAudio(){
   try{
    audio??=new (window.AudioContext||window.webkitAudioContext)()
@@ -93,7 +79,7 @@ export function effects(icon,reduce){
   }
   flight.animate(path,options).onfinish=()=>flight.remove()
  }
- return {chime,slide,toggleAudio,fullscreen,parcel}
+ return {chime,toggleAudio,fullscreen,parcel}
 }
 
 export function introduction(rail,reduce){

@@ -68,7 +68,7 @@ export function proportions(values){
  const axis=y=>(lean+.43*shift)*(.132*bell(y+.15,1.17)-.073*smooth((y-.22)/1.22))
  const leanZ=y=>.076*lean*smooth((1.4-y)/1.8)+.021*breath*bell(y-1.26,.69)
  const footScale=.86+h*.14+(b-1)*.13-.052*f
- const stance=(d,y)=>d*(.278*(1+(seat-1)*.81)+(.055-.061*f)*smooth(-y/2.5)+Math.abs(step)*.024+lean*.032)
+ const stance=(d,y)=>d*(.278+.055*smooth(-y/2.5)+Math.abs(step)*.024+lean*.032)
    +.027*shift*bell(y+1.42,.81)
  const stride=(d,y)=>d*step*(.469*smooth(-y/2.79)+.049*bell(y+1.65,.56))
    +Math.max(0,swing*d)*(.142*bell(y+1.56,.58)-.062*smooth((-y-1.6)/1.14))
@@ -85,11 +85,60 @@ const cuffWidth=[2.14,2.14,2.14,2.06,2.02,1.98,2.09,2.16,2.07,2.06,2.18,2.21,
 const length=[1.98,1.96,1.98,2.04,1.97,1.99,1.99,1.99,2.16,1.98,3.59,2.08,
  1.87,1.89,4.5,1.91,4.16,2.02,1.98,1.89,3.84,1.89,3.86,2.04]
 export const sleeveless=id=>id===14||id===16
-export const cuffY=id=>[10,20,22].includes(id)?-.19:1.793-(length[id]||1.99)
-
-export const wrist=(id,size=0)=>id==null||sleeveless(id)?-.148:cuffY(id)-size*.055
+export const wrist=-.148
 const curve=t=>Math.sqrt(Math.max(0,1-t*t))
-const cropped=[12,13,15,21,23]
+const longTop=id=>[10,14,16,20,22].includes(id)
+const neckline=1.793
+
+// Patterns are properties of the SKU and grade alone. Y is measured down
+// from the neck seam or waistband, in world units, never as a fraction of
+// the wearer's height. Both the fit readout and the renderer use this cut.
+export function pattern(id,size=0){
+ const pants=id>=36&&id<=39
+ const womensCut=id>=12&&id<24||id===38||id===39
+ const width=1+size*(pants?.061:.056)
+ const seat=(womensCut?1.11:.99)*width
+ const waist=(womensCut?.908:1.035)*width
+ const shoulders=(womensCut?.925:1.034)*width
+ const origin=pants?(womensCut?.473:.333):neckline
+ const drop=(pants?origin+2.769:length[id])+size*(pants?.042:.055)
+ return {width,seat,waist,shoulders,origin,drop}
+}
+
+export function fitNote(item,fit){
+ const {i,id}=item
+ const size=grade(i,fit.sizes),cut=pattern(id,size)
+ const body=proportions(dimensions(fit))
+ const checks=id>=36?[[body.mid/cut.waist,'waist'],[body.seat/cut.seat,'hips']]:
+   [[body.breadth/cut.shoulders,'shoulders'],[body.mid/cut.waist,'waist']]
+ if(longTop(id))checks.push([body.seat/cut.seat,'hips'])
+ const [load,where]=checks.sort((a,b)=>b[0]-a[0])[0]
+ const allowance=['Relaxed','Oversized','Loose','Wide'].includes(item.fit) ? .075 : 0
+ const edge=body.rise(cut.origin)-cut.drop
+ if(load>1.12+allowance)return 'Tight at '+where
+ if(id>=36){
+   if(edge> -2.52)return 'Above ankle'
+   if(edge< -2.99)return 'Stacks at ankle'
+ }else if(sleeveless(id)){
+   if(edge< -2.988)return 'Pools at hem'
+   if(edge> -2.42)return 'Above ankle'
+ }else{
+   const cuff=body.rise(neckline)-(longTop(id)?1.983+size*.055:cut.drop)
+   if(cuff>body.rise(wrist)+.12)return 'Short sleeves'
+   if(cuff<body.rise(wrist)-.23)return 'Long sleeves'
+ }
+ if(load>1.043+allowance)return 'Close at '+where
+ if(load<.92+allowance)return 'Roomy'
+ return 'Regular'
+}
+
+// Excess length forms folds above the shoe or ground. The unsquashed upper
+// part stays in place. The derivative stays positive even at minimum height.
+function gather(y,edge,floor,zone){
+ const extra=Math.max(0,floor-edge)
+ if(!extra)return 0
+ return extra*smooth(1-(y-edge)/Math.max(zone,1.61*extra))
+}
 
 // Find only the open edges of the pattern. The photos on the front and
 // reverse share topology, so the bridge stays closed through pose changes.
@@ -176,13 +225,19 @@ export function tailored(source,id,height,width){
    for(let k=0;k<idx.length;k+=3)[idx[k+1],idx[k+2]]=[idx[k+2],idx[k+1]]
    const mat=clone(m)
    mat.uniforms.brightness.value=.47
-   layers.push({m:attach(g,mat)})
+   const lining=attach(g,mat)
+   lining.userData.lining=true
+   layers.push({m:lining})
    return {g,pos,sign,to:g.attributes.position,normal:m.geometry.attributes.normal}
  })
  function fit(a,top){
    const size=pants?a.bottomSize||0:a.topSize||0
-   const ease=1+size*(pants?.061:.056)
-   const topGrade=a.topSize||0
+   const cut=pattern(id,size),ease=cut.width
+   const anchor=a.rise(cut.origin),edge=anchor-cut.drop
+   const topCut=pants&&top!=null?pattern(top,a.topSize):null
+   const topHem=topCut?a.rise(neckline)-topCut.drop:-Infinity
+   const load=(pants?a.seat/cut.seat:a.breadth/cut.shoulders)
+   const slack=clamp((1.14-load)/.37)
    for(const {m,sign,pos,ref} of [front,back]){
      for(let k=0;k<pos.count;k++){
        const n=k*11,x=ref[n],y=ref[n+1],v=ref[n+2],d=ref[n+3],depth=ref[n+4],sleeve=ref[n+5]
@@ -190,50 +245,55 @@ export function tailored(source,id,height,width){
        let X,Y,Z
        if(pants){
          const leg=smooth((v-.152)/.213),ankle=smooth((v-.68)/.32)
-         const covered=top!=null?smooth((y+.49)/.61):0
-         const hip=(1+(a.seat-1)*.89)*ease*(1-.061*covered)
-         const scalar=mix(hip,(.84+.16*a.b)*ease,leg)
+         const rawY=anchor-cut.drop*v
+         const stack=gather(rawY,edge,-2.848,.76)
+         Y=rawY+stack+a.lift(d,y)
+         const covered=topCut?smooth((Y-topHem+.025)/.185):0
+         const scalar=mix(cut.seat,ease,leg)
          const target=id===38?.246+.021*ankle:.278+.062*ankle
+         // Spacing between trouser legs follows the pose. Each individual
+         // leg retains its own circumference as the wearer moves.
          X=x*scalar+(a.stance(d,y)-d*target*scalar)*leg
-         const highWaist=(cropped.includes(top)?.374:.068)+Math.max(0,-topGrade)*.046
-         Y=y+highWaist*(1-smooth(v/.52))+a.lift(d,y)-size*.042*v
          const legCurve=curve((ax-(.233+(id===38?.019:.054)*ankle))/(id===38?.214:.208))
          const contour=mix(.284*curve(ax/.457),.24*legCurve,leg)
-         const tuck=1-.31*covered
-         const wrap=Math.max(depth*1.12,contour)*(.84+.16*a.b)*ease*tuck
+         const wrap=Math.max(depth*1.12,contour)*ease*(1-.32*covered)
          const crease=(.015*Math.sin(31*v+7*x)+fold)*bell(y+1.63,.31)*(.4+Math.abs(a.step))
-         Z=a.stride(d,y)*leg+sign*(wrap+crease+fold*.36)
+         const wrinkle=.032*clamp(stack*4)*Math.sin(v*82+ax*7)
+         Z=a.stride(d,y)*leg+sign*(wrap+crease+fold*(.22+.5*slack)+wrinkle)
          if(top===10||top===20){
-           const lining=1.793-length[top]-topGrade*.055
-           const visible=1-smooth((y-lining+.087)/.249)
+           const visible=1-smooth((Y-topHem+.087)/.249)
            X*=visible;Z*=visible
-           Y=Math.min(Y,lining+.155)
+           Y=Math.min(Y,topHem+.155)
          }
        }else{
-         const body=mix(a.across(y),a.seat,skirt)
+         const across=y>.2?mix(cut.waist,cut.shoulders,smooth((y-.2)/1.22)):
+           mix(cut.waist,cut.seat,smooth((.2-y)/.56))
          const hipSpring=id===17||id===19?.119*smooth((.476-y)/.56):0
-         const shape=body*ease*(1-hipSpring)
-         const target=a.arm(d,y)
-         const armScale=(.81+.19*a.b)*ease
-         const armX=target+(x-d*center*cuffWidth[id])*armScale
+         const shape=mix(across,cut.seat,skirt)*(1-hipSpring)
+         const sleeveAxis=d*(.647*cut.shoulders+(.23*ease+.041*a.lean*d)*smooth((1.53-y)/1.64)
+           +.051*bell(y-.59,.46)+Math.max(0,cut.seat-cut.shoulders)*.476*smooth((1.16-y)/1.17))
+         const armX=sleeveAxis+(x-d*center*cuffWidth[id])*ease
          const blend=sleeve*smooth((1.59-y)/.798)
          X=mix(x*shape,armX,blend)
-         Y=y+.043*(a.lean+.43*a.shift)*d*bell(y-1.53,.67)
-           -size*mix(.055*v,.055*cuff,sleeve)
-         const torsoDepth=.8+.2*body
+         const rawY=anchor-v*cutLength-size*mix(.055*v,.055*cuff,sleeve)
+         const stack=slip?gather(rawY,edge,-2.988,.91):0
+         Y=rawY+stack+.043*(a.lean+.43*a.shift)*d*bell(y-1.53,.67)
          const chest=bell(y-1.154,.419)
+         // A fuller body takes up the slack in the fabric. Only local
+         // curvature and creases change, never the cut or distance to hem.
+         const tension=clamp((a.across(y)/across-1)/.22)
          const volume=.287+.056*chest+.036*bell(y+.19,.51)+.035*skirt+.013*a.breath*chest
-         const bust=sign>0?.058*a.f*chest*bell(Math.abs(x)-.194,.151):0
+         const bust=sign>0?.043*a.f*chest*bell(Math.abs(x)-.194,.151):0
          const oval=curve(x/(slip?.681:.668))
-         const wrap=(volume+bust)*oval*torsoDepth
+         const wrap=(volume+bust+.021*tension)*oval
          const sleeveRound=curve((ax-center)/.108)*(.198+.032*bell(y-.68,.44))
-         const armDepth=Math.max(sleeveRound,depth*.983)*(.881+.119*a.b)
+         const armDepth=Math.max(sleeveRound,depth*.983)
          const cap=smooth(v/.106)
-         const fullness=depth*(slip?1.39:1.107)*torsoDepth
+         const fullness=depth*(slip?1.39:1.107)
          let z=mix(Math.max(fullness,wrap*cap),armDepth,blend)*ease
          if(id===14){
            const band=smooth(v/.033)*(1-smooth((v-.066)/.042))
-           z=Math.max(z,(.255+.035*a.b)*band)
+           z=Math.max(z,.29*band)
          }
          if(id===16){
            const strap=1-smooth((v-.116)/.085)
@@ -241,11 +301,12 @@ export function tailored(source,id,height,width){
            z+=strap*.104*smooth(v/.043)
          }
          const bend=bell(y-.596,.212)*sleeve
-         z+=fold*(.49+.66*skirt)+bend*.017*Math.sin(y*39+ax*13)
+         z+=fold*(.28+.59*slack+.66*skirt)+bend*.017*Math.sin(y*39+ax*13)
+         z+=.037*clamp(stack*4)*Math.sin(87*v+8*x)
          const swing=a.stride(d,y)*skirt*clamp(Math.abs(x)/.31)
          Z=sign*z+swing*.574+sleeve*a.reach(d,y)+.021*chest*a.step*x
        }
-       pos.setXYZ(k,X+a.axis(Y),a.rise(Y),Z+a.leanZ(Y))
+       pos.setXYZ(k,X+a.axis(y),Y,Z+a.leanZ(y))
      }
      pos.needsUpdate=true
      m.geometry.computeVertexNormals()

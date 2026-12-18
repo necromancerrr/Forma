@@ -1,5 +1,5 @@
-import {shoes} from './sneakers.js?v=5'
-import {timepieces} from './watches.js?v=5'
+import {shoes} from './sneakers.js?v=6'
+import {timepieces} from './watches.js?v=6'
 const data = [
 [0,"Saint Laurent","Leather Bomber Jacket",4850,"Black","Jackets","Lambskin leather","Relaxed","Supple black leather gathers at a ribbed waist. The broad collar and dropped shoulders give this flight jacket a rounded profile."],
 [2,"Loro Piana","Suede Field Jacket",6250,"Tobacco","Jackets","Calf suede","Regular","A short field jacket in soft tobacco suede. Two square pockets sit low on the front, balancing the pointed collar."],

@@ -1,11 +1,10 @@
-import {createCloset} from './closet.js?v=5'
-import {sizeBand} from './watches.js?v=5'
-import {drape} from './drape.js?v=5'
+import {sizeBand} from './watches.js?v=6'
+import {drape} from './drape.js?v=6'
 import {lightStudio} from './studio.js'
 import * as T from './vendor/three.module.min.js'
-import {displayRoom,positionDisplay} from './displays.js?v=5'
-import {makeFigure} from './figure.js?v=5'
-import {items,img,groups,zipper} from './collection.js?v=5'
+import {displayRoom,positionDisplay} from './displays.js?v=6'
+import {makeFigure} from './figure.js?v=6'
+import {items,img,groups,zipper} from './collection.js?v=6'
 import {shapes} from './shapes.js'
 
 const TAU=Math.PI*2, N=12, STEP=TAU/N, R=4.53, Z=3.56
@@ -95,7 +94,7 @@ function fabric(id,front,render){
  const map=loader.load(img(id,front?'f':'b'),render)
  map.anisotropy=8
  return new T.ShaderMaterial({
-   uniforms:{tone:{value:new T.Vector3(1,1,1)},nap:{value:[1,8,9,13,15,17,23,24,25,26,27,32,34].includes(id)?1:0},pull:{value:new T.Vector3()},pin:{value:new T.Vector3()},chain:{value:drape(id).chain},sway:{value:0},fold:{value:0},tex:{value:map},brightness:{value:1},gloss:{value:[0,4,7,12,16,21,28,29,30,31,39].includes(id)?.21:.04}},
+   uniforms:{nap:{value:[1,8,9,13,15,17,23,24,25,26,27,32,34].includes(id)?1:0},pull:{value:new T.Vector3()},pin:{value:new T.Vector3()},chain:{value:drape(id).chain},sway:{value:0},fold:{value:0},tex:{value:map},brightness:{value:1},gloss:{value:[0,4,7,12,16,21,28,29,30,31,39].includes(id)?.21:.04}},
    vertexShader:'uniform vec3 pull; uniform vec3 pin; attribute float drop; uniform vec2 chain[8]; uniform float sway; uniform float fold;\n'+vert.replace('vec4 p=modelViewMatrix*vec4(position,1.);',
      `vec3 cloth=position;
        vec3 offset=position-pin;
@@ -119,7 +118,7 @@ function fabric(id,front,render){
        cloth.z-=hem*sin(theta);
        vec4 p=modelViewMatrix*vec4(cloth,1.);`),fragmentShader:`
    varying vec3 n; varying vec3 v; varying vec2 st;
-   uniform vec3 tone;uniform float nap;
+   uniform float nap;
    uniform sampler2D tex; uniform float brightness; uniform float gloss;
    void main(){
     vec4 c=texture2D(tex,st);
@@ -142,7 +141,7 @@ function fabric(id,front,render){
     float attenuation=1.-smoothstep(.20,.62,fwidth(st.x)*freq);
     float strand=sin(st.x*freq*6.283+1.28*sin(st.y*615.));
     float fiber=nap*(.049*fres+attenuation*(.039*strand+.018*strand*strand));
-    gl_FragColor=vec4(tone*(c.rgb*(1.+fiber)*(.82+.16*light+.075*d)+gloss*(.41*spec+.43*fres+.20*sheen))*brightness,1.);
+    gl_FragColor=vec4((c.rgb*(1.+fiber)*(.82+.16*light+.075*d)+gloss*(.41*spec+.43*fres+.20*sheen))*brightness,1.);
    }`
  })
 }
@@ -458,26 +457,10 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
  let frame,ready=false,sleeping=false
  function wake(){if(!frame&&!sleeping)frame=requestAnimationFrame(draw)}
  const displays=[]
- const closet=createCloset()
- scene.add(closet.root)
- const lamps=scene.children.filter(k=>k.isLight).map(k=>({k,color:k.color.clone(),power:k.intensity}))
- const controls={lighting:'Daylight',quality:'Auto',doors:false,drawer:false}
- let lastQuality='Auto',closure=0,tray=0,autoScale=1,average=17,samples=0
+ let autoScale=1,average=17,samples=0
  const straps=new Map()
- function configure(data){
-   Object.assign(controls,data)
-   if(data.quality&&data.quality!==lastQuality){lastQuality=data.quality;autoScale=1;samples=0;size()}
-   const sunset=controls.lighting==='Sunset',night=controls.lighting==='Night'
-   const tint=new T.Color(night?0xc6d8ff:sunset?0xffd3ab:0xffffff)
-   lamps.forEach(({k,color,power},i)=>{
-     k.color.copy(color).multiply(tint)
-     k.intensity=power*(night?(i===2?1.36:.74):sunset?1.06:1)
-   })
-   scene.environmentIntensity=night?.49:.66
-   wake()
- }
  function adapt(delta){
-   if(controls.quality!=='Auto'||(window.devicePixelRatio||1)<=1||delta<4||delta>125||!renderer.isWebGLRenderer)return
+   if((window.devicePixelRatio||1)<=1||delta<4||delta>125||!renderer.isWebGLRenderer)return
    average+=.09*(delta-average)
    if(++samples<50)return
    const next=clamp(autoScale+(average>23?-.13:average<17.8?.055:0),.56,1)
@@ -506,7 +489,6 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
        o.fit?.(0)
        o.motion?.advance(.01,0,0,true)
        for(const layer of o.layers||[]){
-        layer.material.uniforms.tone?.value.setScalar(1)
         layer.material.uniforms.brightness.value=1
         layer.material.uniforms.sway.value=0
         layer.material.uniforms.fold.value=0
@@ -514,26 +496,11 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
        }
        return o
      }
- let other,paired=false,mirrored=false,reflection
- function compare(ref,mirror=false){
+ let other,paired=false
+ function compare(ref){
    if(other?.root.parent)scene.remove(other.root)
-   if(reflection?.parent)scene.remove(reflection)
-   paired=!!ref;mirrored=!!ref&&mirror
-   if(ref&&mirror){
-     // Share the live geometry and animation matrices with a second,
-     // depth-reflected copy. Sleeves, folds and the watch move in sync.
-     reflection=new T.Group()
-     const copy=node=>{
-       const m=node.clone(false)
-       m.matrixAutoUpdate=false;m.matrix=node.matrix
-       Object.defineProperty(m,'visible',{get:()=>node.visible})
-       for(const c of node.children)m.add(copy(c))
-       return m
-     }
-     for(const c of figure.root.children)reflection.add(copy(c))
-     reflection.scale.z=-1
-     scene.add(reflection)
-   }else if(ref){
+   paired=!!ref
+   if(ref){
      other??=makeFigure(source,heights,spreadWidth)
      other.adjust({...ref.fit,idle:false},true);other.dress(ref.ids,true)
      scene.add(other.root)
@@ -559,7 +526,6 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
      scene.remove(figure.root)
      turn=angle=tilt=targetTilt=0;zoom=targetZoom=1
    }
-   if(styling)closet.root.visible=false
    active.root.visible=!styling
    hover=-1;wake()
  }
@@ -579,8 +545,8 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
  function size(){
    if(!canvas.clientWidth||!canvas.clientHeight)return
    width=canvas.clientWidth;height=canvas.clientHeight;compact=width<760&&height>540
-   const boost=controls.quality==='Auto'?autoScale:controls.quality==='Eco'?.66:1
-   renderer.setPixelRatio(Math.max(controls.quality==='Eco'?.78:1,boost*Math.min(window.devicePixelRatio||1,controls.quality==='High'?2.5:2.15,3240/Math.max(width,height))))
+   const pixelRatio=Math.min(window.devicePixelRatio||1,2.15,3240/Math.max(width,height))
+   renderer.setPixelRatio(Math.max(1,autoScale*pixelRatio))
    renderer.setSize(width,height,false)
    camera.aspect=width/height;wake()
  }
@@ -664,17 +630,17 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
    const ar=width/height,D=14.5
    if(styling){
      let moving=figure.draw(dt,angle,tilt,reduce.matches)
-     if(paired&&!mirrored)moving=other.draw(dt,angle,tilt,reduce.matches)||moving
-     const modelHeight=paired&&!mirrored?Math.max(figure.height,other.height):figure.height
-     const center=-.119+(modelHeight-1)*2.87
+     if(paired)moving=other.draw(dt,angle,tilt,reduce.matches)||moving
+     // Keep the pedestal anchored while measurements change.
+     const center=.315
      camera.position.set(0,center+.58,D)
      camera.lookAt(0,center,0)
      const side=compact?0:height<=540?Math.min(365,width*.48):clamp(width*.39,365,535)
-     const span=Math.max((6.63+.61*(modelHeight-1)+Math.max(0,modelHeight-1.026)*4.1)*height/
+     const span=Math.max(7.21*height/
        (compact?Math.max(147,height*.54-117):Math.max(152,height-176)),(paired?6.45:4.25)*height/(width-side))
      const spacing=paired?Math.min(2.41,span*(width-side)/height*.25):0
      figure.root.position.x=-spacing
-     if(paired)(mirrored?reflection:other.root).position.x=spacing
+     if(paired)other.root.position.x=spacing
      if(!ready){ready=true;canvas.classList.add('ready')}
      camera.fov=360/Math.PI*Math.atan(span/(D*2*zoom))
      camera.setViewOffset(width,height,side*.5+dx,(compact?.23*height-12:0)+dy,width,height)
@@ -682,21 +648,14 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
      if(moving||pulling||spinTime>0||lensMoving||Math.abs(angle-turn)>.0002||Math.abs(tilt-targetTilt)>.0002||Math.abs(zoom-targetZoom)>.001)wake()
      return
    }
-   const door=Number(controls.doors&&!detail),valet=Number(controls.drawer&&!detail)
-   closure=mix(closure,door,glide(5.8));tray=mix(tray,valet,glide(5.2))
-   if(Math.abs(closure-door)<.001)closure=door
-   if(Math.abs(tray-valet)<.001)tray=valet
-   const slide=ease(tray)
-   const lookY=mix(mix(r>=3?-1.945:-1.79,-1.945,f),-6.04,slide)
+   const lookY=mix(r>=3?-1.945:-1.79,-1.945,f)
    const N=active.rack.length,STEP=TAU/N
    intro=Math.min(1,intro+dt/2.03)
    opened=mix(opened,Number(feature),glide(7.5))
    if(Math.abs(opened-Number(feature))<.001)opened=Number(feature)
    const transit=Math.sin(Math.PI*stage)**2
-   closet.draw({room:r,doors:ease(closure),drawer:slide,travel:transit,lighting:controls.lighting,compact,detail:f})
-   const el=mix(mix(r===3?.187:r===4?.084:-.015,0,f)+.045*transit+.14*(1-intro),.405,slide)
-   const dolly=D-1.22*transit
-   camera.position.set((1-f)*pan*.21+Math.sin(stage*TAU)*transit*2.25,lookY+Math.sin(el)*dolly,Math.cos(el)*dolly)
+   const el=mix(r===3?.187:r===4?.084:-.015,0,f)+.045*transit+.14*(1-intro)
+   camera.position.set((1-f)*pan*.21+transit*(r===1?1.05:-.5),lookY+Math.sin(el)*D,Math.cos(el)*D)
    camera.lookAt(0,lookY,0)
    const span=Math.max(height<570?10.35:8.82,Math.min(compact?11.4:13.3,13.55/ar),5.16/ar)
    const side=compact?0:height<=540?Math.min(365,width*.48):clamp(width*.39,365,535)
@@ -705,8 +664,8 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
    const displayHeight=Math.max(h,id>=32?sw*.87:0)+.25
    const detailSpan=Math.max(displayHeight*height/room,(sw+.25)*height/((width-side)*.77))*D/(D-Z)/zoom
    const lift=1+transit*.14+.27*(1-ease(intro))
-   camera.fov=360/Math.PI*Math.atan(mix(mix(span*lift,Math.max(7.3,7.1/ar),slide),detailSpan*(1+.17*Math.sin(Math.PI*motionTime)**2),f)/(D*2))
-   const cy=mix(mix(r>=3?.422:compact?.397:.421,.5,slide),compact?.27+15/height:.5,f)
+   camera.fov=360/Math.PI*Math.atan(mix(span*lift,detailSpan*(1+.17*Math.sin(Math.PI*motionTime)**2),f)/(D*2))
+   const cy=mix(r>=3?.422:compact?.397:.421,compact?.27+15/height:.5,f)
    camera.setViewOffset(width,height,side*.5*f+dx,(.5-cy)*height+dy,width,height)
    camera.updateProjectionMatrix()
    if(leaving){
@@ -719,7 +678,7 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
    const enter=Math.min(phase(stage,.28,1),ease(phase(intro,0,.84)))
    const fall=1-bounce(enter)
    root.visible=enter>0
-   root.position.set(0,r>=3?0:fall*(r===0?8.5:r===1?7.4:7.75),-2.1*(1-enter)**2-(r>=3?1.5:0)*slide)
+   root.position.set(0,r>=3?0:fall*(r===0?8.5:r===1?7.4:7.75),-2.1*(1-enter)**2)
    root.rotation.set(.095*fall,r===1?-.72*fall:0,r===0?.025*fall:0)
    root.scale.setScalar(1-(r===2?.54:.13)*(1-enter)**2)
    rig.visible=f<.996
@@ -803,7 +762,6 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
      }
      for(const l of layers){
        l.material.uniforms.fold.value=accessory?0:fold
-       l.material.uniforms.tone?.value.set(...(controls.lighting==='Night'?[.82,.89,1]:controls.lighting==='Sunset'?[1,.9,.79]:[1,1,1]))
        l.material.uniforms.brightness.value=light
        l.material.uniforms.sway.value=accessory?0:inertia*.61
      }
@@ -814,7 +772,7 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
    }
    renderer.render(scene,camera)
    if(!ready){ready=true;canvas.classList.add('ready')}
-   animating=closure!==door||tray!==valet||pulling||air>0||parcel!==null||lensMoving||springing||intro<1||opened!==Number(feature)||stage<1||kick<1||motionTime<1||Math.abs(velocity)>.0005||(!drag&&goal!==current)||focus!==Number(detail)||Math.abs(turn-angle)>.0002||Math.abs(tilt-targetTilt)>.0002||Math.abs(targetZoom-zoom)>.001||Math.abs(mouse-pan)>.005||rack.some(o=>o.group.visible&&Math.abs(o.over-Number(hover===o.i&&!drag))>.001)
+   animating=pulling||air>0||parcel!==null||lensMoving||springing||intro<1||opened!==Number(feature)||stage<1||kick<1||motionTime<1||Math.abs(velocity)>.0005||(!drag&&goal!==current)||focus!==Number(detail)||Math.abs(turn-angle)>.0002||Math.abs(tilt-targetTilt)>.0002||Math.abs(targetZoom-zoom)>.001||Math.abs(mouse-pan)>.005||rack.some(o=>o.group.visible&&Math.abs(o.over-Number(hover===o.i&&!drag))>.001)
    if(animating)wake()
    else if(r===4&&!reduce.matches&&!clockTimer&&typeof document.hidden==='boolean'){
      clockTimer=setTimeout(()=>{clockTimer=null;if(active.room===4&&!styling&&!document.hidden)wake()},detail?66:1000)
@@ -842,7 +800,7 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
    tug=null
  }
  function findPin(e){
-   if(reduce.matches||!(styling||detail))return
+   if(reduce.matches||!(styling||detail)||(styling&&figure.bodyOnly))return
    const rect=canvas.getBoundingClientRect()
    cast.setFromCamera({x:2*(e.clientX-rect.left)/width-1,y:1-2*(e.clientY-rect.top)/height},camera)
    const target=styling?figure.root:active.rack[items[selected].slot].cloth
@@ -949,7 +907,7 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
      }
    }else if(e.type==='pointerup'&&detail){
      onFeature?.()
-   }else if(e.type==='pointerup'&&styling){
+   }else if(e.type==='pointerup'&&styling&&!figure.bodyOnly){
      const rect=canvas.getBoundingClientRect()
      cast.setFromCamera({x:2*(e.clientX-rect.left)/width-1,y:1-2*(e.clientY-rect.top)/height},camera)
      const hit=cast.intersectObject(figure.root,true).find(h=>h.object.userData.index!=null)
@@ -974,7 +932,7 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
  },{passive:false})
  window.addEventListener('resize',size);size()
  document.addEventListener?.('visibilitychange',wake)
- return {step,switchRoom,motion,replay,inspect,look,compare,configure,
+ return {step,switchRoom,motion,replay,inspect,look,compare,
  strap(i,mm){
    const p=items[i]
    if(!p||p.room!==4)return
@@ -982,10 +940,10 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
    if(mm==null)return straps.get(i)||175
    straps.set(i,clamp(mm,140,210));sizeBand(model,straps.get(i));wake()
  },
- walk(){if(styling&&!reduce.matches){figure.walk();if(paired&&!mirrored)other.walk();wake()}},
+ walk(){if(styling&&!reduce.matches){figure.walk();if(paired)other.walk();wake()}},
  tailor(options){figure?.adjust(options,reduce.matches);wake()},
  selectWorn(fn){fitSelect=fn},
- breeze(){if(reduce.matches)return;if(styling){figure?.breeze();if(paired&&!mirrored)other?.breeze()}else air=2.62;wake()},
+ breeze(){if(reduce.matches)return;if(styling){figure?.breeze();if(paired)other?.breeze()}else air=2.62;wake()},
  revolve(){
    if(reduce.matches){turn+=Math.PI;wake();return}
    if(spinTime>0){spinTime=0;turn=angle}

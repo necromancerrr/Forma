@@ -123,13 +123,13 @@ for (const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844],[375,66
     const worn=new Set()
     scene.traverseVisible(m=>{if(m.userData.index!=null)worn.add(m.userData.index)})
     assert.deepEqual(worn,new Set([0,36,24,25,26,40,46]))
-    function figureBounds(){
+    function figureBounds(bodyOnly=false){
       const box=new T.Box3()
       scene.traverseVisible(m=>{
         if(!m.isMesh)return
         const positions=m.geometry.attributes.position
         assert.ok(positions.array.every(Number.isFinite),'Mannequin and garment coordinates must be finite')
-        if(m.userData.index==null)return
+        if(bodyOnly?positions.usage!==T.DynamicDrawUsage:m.userData.index==null)return
         m.geometry.computeBoundingBox()
         box.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld))
       })
@@ -140,8 +140,15 @@ for (const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844],[375,66
     rail.tailor({values:[191,127,115,112,108],pose:'Stride'});settle()
     const large=figureBounds()
     assert.ok(large.max.y>small.max.y+.5)
-    assert.ok(large.max.x>small.max.x+.15)
     assert.ok(Math.abs(large.min.y-small.min.y)<.06,'Soles stay grounded across heights')
+    // Changing build should widen the sculpted body, independently of the outfit.
+    rail.tailor({values:[175,87,97,96,97],bodyOnly:true});settle()
+    const slimBody=figureBounds(true)
+    rail.tailor({values:[175,127,115,112,108],bodyOnly:true});settle()
+    const broadBody=figureBounds(true)
+    assert.ok(broadBody.max.x>slimBody.max.x+.15)
+    assert.ok(Math.abs(broadBody.max.y-slimBody.max.y)<.01)
+    rail.tailor({values:[191,127,115,112,108],pose:'Stride'})
     rail.look([14,37,41,48]);settle()
     let dress
     scene.traverseVisible(m=>{

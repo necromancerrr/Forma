@@ -1,8 +1,8 @@
-import {roomControls,scanGallery} from './room.js?v=5'
-import {createRail} from './rail.js?v=5'
-import {effects,introduction} from './effects.js?v=5'
-import {outfitStudio} from './outfits.js?v=5'
-import {items,img,rooms,groups,zipper,part} from './collection.js?v=5'
+import {scanGallery} from './scans.js?v=6'
+import {createRail} from './rail.js?v=6'
+import {effects,introduction} from './effects.js?v=6'
+import {outfitStudio} from './outfits.js?v=6'
+import {items,img,rooms,groups,zipper,part} from './collection.js?v=6'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const money=p=>'$'+p.toLocaleString('en-US')
 const icon=name=>'<svg aria-hidden="true"><use href="#'+name+'"/></svg>'
@@ -55,7 +55,6 @@ function renderPage(next){
  setTour(false);clearTimeout(spinTimer)
  if(drawer.open)drawer.close()
  const was=page
- environment.reset()
  if(next==='outfits'&&was==='outfits')return
  if(was==='store'||was==='designers')scroll=listing.scrollTop
  page=next
@@ -240,8 +239,6 @@ function alignSwitch(){
 }
 window.addEventListener('resize',alignSwitch)
 function switchRoom(r){
- environment.reset()
- if(r!==room)fx.slide(.64)
  if(r===room){rail.replay();return}
  rail.switchRoom(r,memory[r])
 }
@@ -396,7 +393,6 @@ function fallback(){
 try{rail=createRail($('#rail'),change,openProduct,dir=>switchRoom(wrap(room+dir,rooms.length)),feature,setZoom)}catch(error){
  console.warn('Using the illustrated wardrobe',error);rail=fallback()
 }
-const environment=roomControls(rail,fx)
 drawer.addEventListener('close',()=>{if(!drawer.open&&drawer.dataset.kind==='scan')drawer.replaceChildren()})
 const builder=outfitStudio({rail,icon,read,showPanel,openProduct,go:()=>renderPage('outfits')})
 const intro=introduction(rail,reduce)

@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js'
-import {sleeveless,wrist,smooth,mix,bell} from './tailor.js?v=5'
+import {sleeveless,smooth,mix,bell} from './tailor.js?v=6'
 
 // Measurements follow the tailor space. Profiles run from bottom to top.
 // Adjacent sections share a tangent so the calf, elbow, jaw and knuckles
@@ -111,6 +111,12 @@ export function mannequin(body){
    [1.485,.646,.204,-.015],[1.554,.568,.184,-.019],
    [1.635,.405,.177,-.043],[1.702,.237,.158,-.045],[1.74,.133,.104,-.04]
  ],trunk,52)
+ // This narrow section is revealed when a shorter jacket ends above the
+ // waistband. Keep the rest of the body inside the opaque cloth.
+ const midriff=new T.Group()
+ body.add(midriff)
+ add(midriff,ceramic,[[.042,.422,.217],[.207,.425,.212],[.352,.407,.198],[.556,.42,.216],[.751,.41,.21],[.886,.338,.149]],
+   (a,x,y,z)=>[x*Math.min(1.04,a.across(y)),y,z*.85],36)
  add(pelvis,ceramic,[[-.532,.118,.163,-.012],[-.453,.376,.227,-.037],[-.351,.47,.267,-.044],
    [-.226,.507,.279,-.025],[.029,.489,.239],[.259,.432,.216],[.491,.402,.188]],trunk,40)
  for(const side of [-1,1]){
@@ -129,17 +135,15 @@ export function mannequin(body){
     [1.336,.18,.181],[1.43,.177,.179],[1.521,.139,.131],[1.565,.086,.071],[1.578,.019,.016]
    ],arm,32,side<0)
    const hand=(a,x,y,z,wear)=>{
-     const offset=wrist(wear.Top,a.topSize)+.149
      const size=1.014-.072*a.f
-     const wristY=y+offset
      const turn=.24*side+.21*a.step
      const curl=smooth((-y-.23)/.28)
      const px=(x*Math.cos(turn)-z*Math.sin(turn)*.47)*size-.016*curl
      const pz=(z*Math.cos(turn)+x*Math.sin(turn))*size
      const taper=(wear.Top==null||sleeveless(wear.Top))?1-.58*smooth((y+.137)/.104):1
-     return arm(a,px*taper,wristY,pz*taper,wear)
+     return arm(a,px*taper,y,pz*taper,wear)
    }
-   add(hands,ceramic,[[-.496,.036,.068,.021],[-.436,.06,.105,.018],[-.319,.075,.117],[ -.199,.075,.086],[-.054,.084,.09],[.023,.087,.094],[.174,.089,.094],[.246,.067,.073]],hand,24,side<0)
+   add(hands,ceramic,[[-.496,.036,.068,.021],[-.436,.06,.105,.018],[-.319,.075,.117],[ -.199,.075,.086],[-.054,.084,.09],[.023,.087,.094],[.174,.089,.094],[.246,.094,.099],[.34,.115,.128],[.404,.093,.108]],hand,24,side<0)
    for(let i=0;i<4;i++){
      const z=(i-1.42)*.049+.018
      const y=-.639+[.064,.016,0,.019][i]
@@ -147,8 +151,10 @@ export function mannequin(body){
    }
    add(hands,ceramic,[[-.46,.011,.013,.144,-.051],[-.416,.031,.031,.146,-.044],[-.346,.043,.047,.118,-.023],[-.25,.026,.04,.074]],hand,16,side<0)
    const leg=(a,x,y,z,wear)=>{
-     const cutoff=({10:1.743,20:1.965,22:2.017,16:2.286,14:2.6})[wear.Top]
-     const offset=cutoff?smooth((-y-cutoff+.13)/.149):1
+     // Keep the ankle visible below a shorter trouser or skirt. The mesh
+     // tapers under the actual hem, which stays fixed to the chosen cut.
+     const hem=wear.Bottom!=null?a.trouserEdge:[10,20,22,16,14].includes(wear.Top)?a.topEdge:null
+     const offset=hem==null?1:smooth((hem-a.rise(y)+.11)/.092)
      const upperLeg=smooth((y+1.88)/1.453)
      const scale=mix(.83+.17*a.b-.05*a.f,a.seat,upperLeg)*offset
      const knee=bell(y+1.592,.102)*smooth(z/.13)
@@ -159,7 +165,7 @@ export function mannequin(body){
        x+=.098*side*z*foot
        z*=1+(a.footScale-1)*smooth((-y-2.746)/.239)
      }
-     return [a.stance(side,y)*offset+x*scale,y+a.lift(side,y),z*scale+a.stride(side,y)*offset]
+     return [a.stance(side,y)+x*scale,y+a.lift(side,y),z*scale+a.stride(side,y)]
    }
    add(legs,ceramic,[
     [-2.914,.111,.123],[-2.732,.106,.113],[-2.469,.111,.113],[-2.174,.158,.175,-.032],
@@ -175,10 +181,11 @@ export function mannequin(body){
    ceramic.color.set(({Porcelain:0xc6bba9,Graphite:0x383736,Bronze:0x977356})[finish])
    ceramic.metalness=finish==='Bronze'?.59:.047
    torso.visible=wear.Top==null
+   midriff.visible=wear.Top!=null&&![10,20,14,16,22].includes(wear.Top)
    bib.visible=sleeveless(wear.Top)
    limbs.visible=wear.Top==null||sleeveless(wear.Top)
    pelvis.visible=wear.Bottom==null&&!sleeveless(wear.Top)&&wear.Top!==22
-   legs.visible=wear.Bottom==null
+   legs.visible=wear.Bottom==null||a.trouserEdge> -2.87
    feet.visible=wear.Shoes==null&&wear.Socks==null
    for(const fit of forms)fit(a,wear)
  }}

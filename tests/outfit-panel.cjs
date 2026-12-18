@@ -80,7 +80,7 @@ test('Dragging, undo, redo, comparison, saved sizing and private look codes',asy
  const $=s=>document.querySelector(s),click=s=>$(s).click()
  const rail={
    look(ids){this.ids=ids.slice()},tailor(fit){this.body=JSON.parse(JSON.stringify(fit))},
-   compare(ref,mirror){this.ref=ref;this.mirror=mirror}
+   compare(ref){this.ref=ref}
  }
  const drawer=$('#drawer')
  drawer.close=()=>{drawer.open=false}
@@ -107,7 +107,29 @@ test('Dragging, undo, redo, comparison, saved sizing and private look codes',asy
  assert.equal(rail.body.sizes[11],'XL')
  click('[data-fit=compare]');assert.equal(rail.ref.fit.form,'Female')
  click('[data-fit=complete]');assert.ok(rail.ids.length>4);assert.equal(rail.ref.ids.length,4)
- click('[data-fit=mirror]');assert.ok(rail.mirror)
+ click('[data-fit=compare]');assert.equal(rail.ref,null)
+ assert.equal($('[data-fit=mirror]'),null)
+ click('[data-fit=adjust]')
+ const original=rail.ids.slice()
+ for(const preset of ['Short','Tall','Broad','Slim']){
+   click('[data-preset='+preset+']')
+   assert.equal(rail.body.sizes[11],'XL')
+   assert.match($('.fit-readout').textContent,/Top XL/)
+ }
+ click('[data-fit=body]');assert.equal(rail.body.bodyOnly,true)
+ const input=$('[data-measure="1"]')
+ input.value=132
+ for(const event of ['input','change'])input.dispatchEvent(new window.Event(event,{bubbles:true}))
+ assert.equal(rail.body.values[1],132)
+ assert.deepEqual(rail.ids,original)
+ assert.equal(rail.body.sizes[11],'XL')
+ assert.equal(JSON.parse(localStorage.getItem('forma.1.body')).bodyOnly,undefined)
+ click('[data-fit=reset]')
+ assert.equal(rail.body.sizes[11],'XL')
+ click('[data-fit=done]')
+ assert.equal(rail.body.bodyOnly,false)
+ assert.equal(size.value,'XL')
+ assert.deepEqual(rail.ids,original)
  click('[data-fit=save]');click('[data-fit=share]')
  const url=drawer.querySelector('input').value
  assert.ok(url.startsWith('https://forma.invalid/#look='))

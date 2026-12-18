@@ -1,10 +1,10 @@
 import * as T from './vendor/three.module.min.js'
-import {items,part} from './collection.js?v=5'
-import {walkingShoe} from './sneakers.js?v=5'
-import {tickWatch} from './watches.js?v=5'
-import {dimensions,proportions,profile,tailored,wrist,grade,clamp,smooth} from './tailor.js?v=5'
-import {mannequin} from './mannequin.js?v=5'
-import {drape} from './drape.js?v=5'
+import {items,part} from './collection.js?v=6'
+import {walkingShoe} from './sneakers.js?v=6'
+import {tickWatch} from './watches.js?v=6'
+import {dimensions,proportions,profile,tailored,wrist,pattern,grade,clamp,smooth} from './tailor.js?v=6'
+import {mannequin} from './mannequin.js?v=6'
+import {drape} from './drape.js?v=6'
 import {softShadow} from './studio.js'
 
 export function makeFigure(source,heights,width){
@@ -22,7 +22,7 @@ export function makeFigure(source,heights,width){
  base(1.149,.038,-3.094,stone)
  const shade=softShadow(root,4.86,4.22,.31);shade.position.y=-3.184
  const contacts=[-1,1].map(()=>softShadow(body,.784,1.7,.56))
- let settings=profile(),values=dimensions(settings),goal=values.slice(),dirty=true
+ let bodyOnly=false,settings=profile(),values=dimensions(settings),goal=values.slice(),dirty=true
  let lastBreath=-1,lastAngle=-.18,wind=0,force=0,wear={},clock=0,walk=0,stepOffset=0,activeIdle=false
  function build(i){
    const p=items[i],slot=part(p),o=source(i)
@@ -49,11 +49,10 @@ export function makeFigure(source,heights,width){
        object.scale.set(w/width(id),h/heights[id],depth)
      }
      if(slot==='Hat'){
-       const k=(.9+.1*a.b)*(1-.035*a.f)
        const hat=id===32?[.765,.5,2.662]:id===33?[.855,.413,2.59]:[.953,.455,2.579]
-       mount(m,0,hat[2],-.012,hat[0]*k,hat[1],.629*k)
+       mount(m,0,hat[2],-.012,hat[0],hat[1],.629)
      }else if(slot==='Bag'||slot==='Watch'){
-       const y=wrist(wear.Top,a.topSize)
+       const y=wrist
        if(slot==='Bag'){
          const x=a.arm(1,y)+.096
          mount(m,x,y-.66,.132+a.reach(1,y),.903,.946,.62)
@@ -105,6 +104,7 @@ export function makeFigure(source,heights,width){
    if(dirty)force=.062
  }
  function adjust(next,instant){
+   bodyOnly=next?.bodyOnly===true
    settings=profile(next)
    goal=dimensions(settings)
    if(instant)values=goal.slice()
@@ -158,7 +158,27 @@ export function makeFigure(source,heights,width){
      a.bottomSize=worn.get('Bottom')?.size||0
      a.shoeSize=worn.get('Shoes')?.size||0
      a.sockSize=worn.get('Socks')?.size||0
-     figure.fit(a,wear,settings.finish)
+     const visible=bodyOnly?{}:wear
+     // The shoulder seam and waistband are attachment points. Fit the
+     // wearer inside a sleeve by bending the arm, never by moving the hand
+     // up and down when a different garment size is selected.
+     if(visible.Top!=null){
+       const cut=pattern(visible.Top,a.topSize)
+       a.topEdge=a.rise(cut.origin)-cut.drop
+       if(![14,16].includes(visible.Top)){
+         const arm=a.arm
+         const sleeve=.647*cut.shoulders+.23*cut.width+.476*Math.max(0,cut.seat-cut.shoulders)
+         a.arm=(d,y)=>{
+           const center=d*sleeve+.041*a.lean
+           return center+Math.max(-.046,Math.min(.046,(arm(d,y)-center)*.55))
+         }
+       }
+     }
+     if(visible.Bottom!=null){
+       const cut=pattern(visible.Bottom,a.bottomSize)
+       a.trouserEdge=a.rise(cut.origin)-cut.drop
+     }
+     figure.fit(a,visible,settings.finish)
      for(const [j,m] of contacts.entries()){
        const d=j?1:-1
        m.position.set(a.stance(d,-3.07)+a.axis(-3.07),-3.072,.19+a.stride(d,-3.07)+a.leanZ(-3.07))
@@ -166,7 +186,10 @@ export function makeFigure(source,heights,width){
        m.scale.set(1+a.shoeSize*.016,1+a.shoeSize*.0244,1)
        m.material.uniforms.density.value=.56-2.45*a.lift(d,-3)
      }
-     for(const piece of worn.values())piece.fit(a,wear.Top)
+     for(const piece of worn.values()){
+       piece.holder.visible=!bodyOnly
+       if(!bodyOnly)piece.fit(a,wear.Top)
+     }
      dirty=false
    }
    wind=instant?0:Math.max(0,wind-dt)
@@ -192,5 +215,5 @@ export function makeFigure(source,heights,width){
    }
    return idle||moving||wind>0||Math.abs(force)>.0001||walk>0
  }
- return {root,dress,draw,adjust,walk(){walk=walk>0?0:4.16;dirty=true},breeze(){wind=2.62},get height(){return values[0]}}
+ return {root,dress,draw,adjust,walk(){walk=walk>0?0:4.16;dirty=true},breeze(){wind=2.62},get bodyOnly(){return bodyOnly}}
 }

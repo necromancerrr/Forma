@@ -1,6 +1,6 @@
-import {items,part} from './collection.js?v=5'
-import {suggest,shareCode,parseLook,draggable} from './stylist.js?v=5'
-import {profile,forms,presets,fields,ranges,stances,finishes} from './tailor.js?v=5'
+import {items,part} from './collection.js?v=6'
+import {suggest,shareCode,parseLook,draggable} from './stylist.js?v=6'
+import {profile,forms,presets,fields,ranges,stances,finishes,fitNote} from './tailor.js?v=6'
 
 const slots=['Top','Bottom','Shoes','Socks','Hat','Bag','Watch']
 const price=ids=>'$'+ids.reduce((n,i)=>n+items[i].price,0).toLocaleString('en-US')
@@ -24,7 +24,7 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
  let fit=profile(read('body')),slot='Top',editing=-1,notice='',adjusting=false
  const is3D=!!rail.tailor
  if(read('body')?.idle==null)fit.idle=!reduced&&document.hidden===false
- let reference=null,mirrored=false,tracking=null
+ let reference=null,bodyOnly=false,tracking=null
  const past=[],future=[]
  const snapshot=()=>({ids:[...ids],fit:profile(fit),slot,editing})
  function record(before){
@@ -46,10 +46,10 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    if(items[i].sizes.includes(size))fit.sizes[i]=size
    record(before);store();enter()
  }
- function compare(ref,mirror=false){
-   reference=ref;mirrored=mirror
-   rail.compare?.(ref,mirror)
-   frame.dataset.pair=ref?(mirror?'mirror':'compare'):''
+ function compare(ref){
+   reference=ref
+   rail.compare?.(ref)
+   frame.dataset.pair=ref?'compare':''
    update()
  }
  function importLook(code){
@@ -120,9 +120,10 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
      (is3D&&!motion?'<button data-fit="walk" class="playPiece">'+icon('play')+'Walk</button><button data-fit="wind" class="playPiece">'+windIcon+'Breeze</button>':'')+
      '<button class="round" data-action="zoom" aria-label="Zoom in">'+icon('expand')+'</button>'+
      (is3D?'<button class="round" data-fit="front" aria-label="Front view" title="Front view">'+icon('shrink')+'</button>':'')+'</div>'+
-     '<div class="pair-labels"><span>Current</span><span></span></div>'+
+     '<div class="pair-labels"><span>Current</span><span>Reference</span></div>'+
      '<div class="detail fitting"><div class="fit-title row"><h1>Outfits</h1><div class="history"><button data-fit="undo" aria-label="Undo" title="Undo"><svg viewBox="0 0 24 24"><path d="m9 4-6 6 6 6M3 10h11a6 6 0 0 1 6 6v3"/></svg></button><button data-fit="redo" aria-label="Redo" title="Redo"><svg viewBox="0 0 24 24"><path d="m15 4 6 6-6 6m6-6H10a6 6 0 0 0-6 6v3"/></svg></button></div><button class="inline" data-fit="saved">Saved</button></div>'+
-     '<div class="look-tools">'+(is3D?'<button data-fit="compare">Compare</button><button data-fit="mirror">Mirror</button>':'')+'<button data-fit="complete">Complete look</button><button data-fit="share">Share</button></div>'+
+     '<div class="look-tools">'+(is3D?'<button data-fit="compare">Compare</button>':'')+'<button data-fit="complete">Complete look</button><button data-fit="share">Share</button></div>'+
+     (is3D?'<div class="fit-preview" hidden><div class="fit-readout" aria-live="polite"></div><button data-fit="body" aria-pressed="false">Body only</button></div>':'')+
      (is3D?'<button data-fit="adjust" aria-controls="modelPanel" aria-expanded="false">'+fitIcon+'<strong>Adjust mannequin</strong><span></span>'+icon('next')+'</button>':'')+
      '<div class="fit-tabs" role="group" aria-label="Choose clothing or accessories">'+chips(slots,'slot')+'</div>'+
      '<div class="row fit-info"></div><div class="choices"></div>'+
@@ -133,13 +134,13 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
       '<div class="measures">'+fields.map((field,n)=>'<label><span>'+field+'</span><input type="range" min="'+ranges[n][0]+'" max="'+ranges[n][1]+'" step="1" data-measure="'+n+'" aria-label="'+field+'"><output></output></label>').join('')+'</div>'+
       '<div class="model-row"><strong>Pose</strong><div class="model-chips">'+chips(stances,'pose')+'</div></div>'+
       '<div class="model-row"><strong>Finish</strong><div class="model-chips">'+chips(finishes,'finish')+'</div></div>'+
-      '<p class="fit-note">Proportions are relative to the regular mannequin. Fit is illustrative.</p>'+
+      '<p class="fit-note">Changing the body keeps your clothing sizes fixed. Fit notes are estimates.</p>'+
      '</section>'+
      '<div class="fit-total"><div class="row"><span aria-live="polite"></span><strong></strong></div>'+
      '<div class="row"><button class="inline" data-fit="new">Clear</button><button class="primary" data-fit="save"></button><button class="primary" data-fit="done" hidden>Back to clothing</button></div></div></div>'
    draggable(frame,style)
    rail.selectWorn?.(i=>{
-     if(!ids.includes(i))return
+     if(bodyOnly||!ids.includes(i))return
      slot=part(items[i]);adjusting=false
      update()
      const active=$('.choices [aria-pressed=true]')
@@ -164,8 +165,31 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    all('[data-preset]').forEach(b=>b.setAttribute('aria-pressed',equals(fit.values,presets[b.dataset.preset])))
    $('[data-fit=idle]')?.setAttribute('aria-pressed',fit.idle)
    for(const attr of ['pose','finish','form'])all('[data-'+attr+']').forEach(b=>b.setAttribute('aria-pressed',b.dataset[attr]===fit[attr]))
-   const next=JSON.stringify(fit)
-   if(lastFit!==next){rail.tailor(fit);if(mirrored)rail.compare?.(snapshot(),true);lastFit=next}
+   if(!adjusting||!ids.length)bodyOnly=false
+   $('.fit-preview').hidden=!adjusting
+   const toggle=$('[data-fit=body]')
+   toggle.disabled=!ids.length
+   toggle.setAttribute('aria-pressed',bodyOnly)
+   toggle.textContent=bodyOnly?'Show outfit':'Body only'
+   if(adjusting){
+     const readout=$('.fit-readout')
+     const pieces=['Top','Bottom'].map(name=>items[ids.find(i=>part(items[i])===name)]).filter(Boolean)
+     const notes=pieces.map(p=>[(p.category==='Dresses'?'Dress':part(p))+' '+selectedSize(p),fitNote(p,fit)])
+     if(!notes.length)notes.push(['No clothing','Add a top or bottom'])
+     const key=JSON.stringify(notes)
+     if(key!==readout.dataset.notes){
+       readout.dataset.notes=key
+       readout.replaceChildren(...notes.map(([label,note])=>{
+         const row=document.createElement('div'),name=document.createElement('strong')
+         name.textContent=label
+         row.append(name,note)
+         return row
+       }))
+     }
+   }
+   const state={...fit,bodyOnly}
+   const next=JSON.stringify(state)
+   if(lastFit!==next){rail.tailor(state);lastFit=next}
  }
  function update(){
    if(!frame.children.length)mount()
@@ -176,12 +200,9 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    $('[data-fit=undo]').disabled=!past.length
    $('[data-fit=redo]').disabled=!future.length
    $('[data-fit=complete]').disabled=!suggest(ids,fit.form).length
-   if(is3D){
-     const comp=$('[data-fit=compare]'),mirror=$('[data-fit=mirror]')
-     comp.setAttribute('aria-pressed',!!reference&&!mirrored)
-     mirror.setAttribute('aria-pressed',mirrored)
-     $('.pair-labels span:last-child').textContent=mirrored?'Mirror':'Reference'
-   }
+   if(is3D)$('[data-fit=compare]').setAttribute('aria-pressed',!!reference)
+   $('.look-tools').hidden=adjusting
+   $('.fit-total .row').hidden=adjusting
    grid.hidden=info.hidden=adjusting
    $('.fit-tabs').hidden=adjusting
    $('#modelPanel').hidden=!adjusting
@@ -215,7 +236,7 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    $('[data-fit=done]').hidden=!adjusting
    notice=''
    const signature=ids.join(',')+'!'
-   if(signature!==lastLook){rail.look(ids);if(mirrored)rail.compare?.(snapshot(),true);lastLook=signature}
+   if(signature!==lastLook){rail.look(ids);lastLook=signature}
    measures()
  }
  function savedPanel(){
@@ -277,9 +298,9 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    if(d.fit==='undo')return rewind(past,future)
    if(d.fit==='redo')return rewind(future,past)
    if(d.fit==='share')return share()
-   if(d.fit==='mirror')return mirrored?compare(null):compare(before,true)
+   if(d.fit==='body'){bodyOnly=!bodyOnly;measures();return}
    if(d.fit==='compare'){
-     if(reference&&!mirrored)return compare(null)
+     if(reference)return compare(null)
      const other=looks.find(l=>!isCurrent(l))
      notice=other?'Comparing with saved look':'Change the left look to compare'
      return compare(other||before)
@@ -316,5 +337,5 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    store();update()
    if(d.fit==='done')$('[data-fit=adjust]').focus({preventScroll:true})
  })
- return {render(){lastLook='';lastFit='';update();if(reference)rail.compare?.(mirrored?snapshot():reference,mirrored)},savedPanel,style,importLook}
+ return {render(){lastLook='';lastFit='';update();if(reference)rail.compare?.(reference)},savedPanel,style,importLook}
 }
