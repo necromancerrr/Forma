@@ -295,3 +295,86 @@ td,th{padding:16px 0;border-bottom:1px solid var(--line)}
  #previous,#following{bottom:calc(9.9% + 57px)}
  .caption{bottom:9.9%}
 }
+/* The room changes light as the next ceiling fixture descends. */
+#studio{isolation:isolate}
+#studio:before,#studio:after{content:"";position:absolute;inset:0;transition:opacity 1s var(--ease);opacity:0;pointer-events:none}
+#studio:before{background:radial-gradient(ellipse at 55% 30%,#fff9f3 0%,#f4e7df 51%,#e8d6cd 73%,#f7f0ec 100%)}
+#studio:after{background:radial-gradient(ellipse at 44% 32%,#f9fbff,#e6edf3 51%,#d5e1ec 73%,#f3f6fa)}
+body[data-room="1"] #studio:before,body[data-room="2"] #studio:after{opacity:1}
+#rail,.fallback{position:relative;z-index:1}
+.fallback{position:absolute}
+.foot{height:48px;bottom:5.7%}
+.switch{display:flex;padding:4px;border:1px solid #14141020;border-radius:32px;background:#ffffff45;position:relative;pointer-events:auto;isolation:isolate}
+.switch span{position:absolute;left:0;top:4px;bottom:4px;z-index:-1;border-radius:28px;background:#191916;transition:transform .5s var(--ease),width .5s var(--ease)}
+.switch button{font-size:.91rem;letter-spacing:-.018em;min-height:37px;padding:0 clamp(14px,1.28vw,22px);transition:color .25s;position:relative;white-space:nowrap;border-radius:24px}
+.switch button[aria-pressed=true]{color:#fff}
+.switch button:not([aria-pressed=true]):hover{background:#fff7}
+.railTools{display:flex;align-items:center;gap:18px}
+.railTools .drag-hint{position:absolute;right:var(--edge);bottom:calc(100% + 8px);color:#464743;font-size:.85rem}
+.railTools .auto{width:44px;height:44px}
+.railTools .auto svg{width:17px;height:17px}
+.railTools .auto[aria-pressed=true],.playPiece:hover{background:var(--ink);color:white}
+.playPiece{display:inline-flex;align-items:center;justify-content:center;gap:10px;border:1px solid #17171555;border-radius:32px;height:44px;padding:0 20px;transition:background .25s,color .25s}
+.playPiece svg{height:15px;width:15px}
+.inspectBar{gap:9px}
+.departments{display:flex;align-items:center;gap:26px;margin:4px 0 21px;font-size:1rem;letter-spacing:-.02em;overflow:auto;scrollbar-width:none}
+.departments button{white-space:nowrap;min-height:38px;border-bottom:1px solid transparent;color:#64645f}
+.departments [aria-pressed=true]{border-color:#171715;color:#111}
+.oneSize{padding:24px 0;font-size:.95rem}
+[data-room="2"] .caption{animation:riseLabel .8s var(--ease)}
+@keyframes riseLabel{from{opacity:.15}to{opacity:1}}
+[data-page=product] .detailBody{animation:rise .6s var(--ease) .07s both}
+@media(min-width:1020px) and (min-height:660px){
+ .railTools{gap:20px}
+ .foot .drag-hint{position:static;font-size:.89rem}
+}
+@media(min-width:760px) and (max-width:966px){
+ .switch button{padding:0 11px;font-size:.85rem}
+ .railTools{gap:10px}
+ #ticks button{width:7px}
+ .foot{bottom:4%}
+}
+@media(max-width:759px) and (min-height:541px){
+ .foot{bottom:max(env(safe-area-inset-bottom),2%);height:44px;justify-content:center}
+ .switch{height:44px}
+ .switch button{min-height:34px}
+ .railTools{position:absolute;top:calc(-98dvh + 122px + max(0px,env(safe-area-inset-bottom) - 2dvh));left:var(--edge);right:var(--edge);display:flex;justify-content:space-between;pointer-events:none}
+ .railTools .auto,#progress{pointer-events:auto}
+ .railTools .auto{width:36px;height:36px;background:#fff6;color:var(--ink)}
+ .railTools .auto[aria-pressed=true]{background:var(--ink);color:white}
+ .railTools .drag-hint{display:none}
+ #progress{background:#ffffff70;backdrop-filter:blur(8px);padding:0 10px;border-radius:20px;height:34px}
+ .caption{bottom:max(calc(74px + env(safe-area-inset-bottom)),11.5%)}
+ #previous,#following{bottom:calc(max(74px + env(safe-area-inset-bottom),11.5%) + 70px)}
+ .playPiece{height:34px;font-size:.84rem;padding:0 15px;gap:7px}
+ .departments{font-size:.93rem;gap:20px}
+ #listing .filters{margin-right:calc(-1 * var(--edge));padding-right:var(--edge)}
+}
+@media(max-width:759px) and (max-height:690px) and (min-height:541px){
+ .caption{bottom:66px}
+ #previous,#following{bottom:122px}
+ .railTools{top:calc(-100dvh + 129px)}
+ .foot{bottom:9px}
+ .switch{height:41px}
+ .switch button{min-height:31px;font-size:.875rem}
+ .primary.view{min-height:36px}
+}
+@media(max-height:540px){
+ .foot{bottom:2%;height:37px}
+ .switch{padding:3px}
+ .switch span{top:3px;bottom:3px}
+ .switch button{min-height:29px;font-size:.8rem;padding:0 11px}
+ .railTools{gap:8px}.railTools .auto{width:35px;height:35px}
+ .railTools .drag-hint{display:none}
+ .playPiece{height:34px;padding:0 13px}
+}
+@media(max-height:540px) and (max-width:746px){
+ .foot{justify-content:center;height:35px;bottom:6px}
+ .caption{bottom:48px}
+ .railTools{position:absolute;bottom:0;right:var(--edge)}
+ #progress{display:none}
+}
+@media(max-width:380px){
+ .departments{gap:15px;font-size:.87rem}
+ .switch button{font-size:.85rem;padding:0 13px}
+}

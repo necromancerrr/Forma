@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import fs from 'node:fs'
+import * as T from '../dist/vendor/three.module.min.js'
+
+// Exercise real projection, geometry, ray picking, animation timing and input.
+// Only GPU output, texture I/O and canvas drawing are stubbed in this test.
+let tick,scene,camera
+globalThis.requestAnimationFrame=fn=>{tick=fn;return 1}
+globalThis.window={matchMedia:()=>({matches:false}),addEventListener(){}}
+globalThis.document={createElement:()=>({
+  getContext:()=>({createRadialGradient:()=>({addColorStop(){}}),fillRect(){}})
+})}
+globalThis.testRenderer={
+  setSize(){},setPixelRatio(){},
+  render(s,c){scene=s;camera=c;s.updateMatrixWorld();c.updateMatrixWorld()}
+}
+const source=fs.readFileSync('dist/rail.js','utf8')
+  .replace(/new T.WebGLRenderer\(.*\)/,'testRenderer')
+  .replace('new T.TextureLoader()','{load:src=>({src})}')
+  .replaceAll("from './","from '"+new URL('../dist/',import.meta.url).href)
+const {createRail}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
+
+for (const [width,height] of [[1440,900],[1280,720],[1024,768],[390,844],[375,667],[812,375]]) {
+  test('Motion and hit targets at '+width+' × '+height,()=>{
+    let sel=0,opened=-1,time=0
+    const listeners={}
+    const canvas={
+      clientWidth:width,clientHeight:height,style:{},
+      addEventListener(name,fn){listeners[name]=fn},
+      classList:{add(){},remove(){}},setPointerCapture(){},
+      getBoundingClientRect:()=>({left:0,top:0})
+    }
+    const rail=createRail(canvas,i=>sel=i,i=>opened=i,
+      direction=>rail.switchRoom((Math.floor(sel/12)+3+direction)%3))
+    function settle(){
+      let n=0
+      while(tick&&++n<250){
+        const draw=tick
+        tick=null
+        draw(time+=16.7)
+      }
+      assert.ok(n<250,'Animation should settle')
+    }
+    function pointer(name,x,y){
+      const type='pointer'+name
+      listeners[type]({type,button:0,pointerId:1,clientX:x*width,clientY:y*height})
+    }
+    function drag(x,y,xx,yy){
+      pointer('down',x,y)
+      pointer('move',xx,yy)
+      pointer('up',xx,yy)
+      settle()
+    }
+    settle()
+    drag(.5,.6,.5,.2)
+    assert.equal(sel,12)
+    rail.switchRoom(2,24)
+    settle()
+    assert.equal(sel,24)
+    rail.switchRoom(0,0)
+    settle()
+    drag(.6,.4,.2,.4)
+    assert.notEqual(sel,0)
+    for(let i=0;i<36;i++){
+      rail.step(i)
+      settle()
+      assert.equal(i,sel)
+      opened=-1
+      pointer('down',.5,.43)
+      pointer('up',.5,.43)
+      settle()
+      assert.equal(opened,i)
+      rail.inspect(true,i)
+      settle()
+      const box=new T.Box3()
+      scene.traverseVisible(m=>{
+        if(!m.isMesh||!m.material.uniforms?.tex)return
+        const pos=m.geometry.attributes.position
+        for(let j=0;j<pos.count;j+=10) {
+          const pt=new T.Vector3().fromBufferAttribute(pos,j).applyMatrix4(m.matrixWorld).project(camera)
+          box.expandByPoint(pt)
+        }
+      })
+      assert.ok(!box.isEmpty() && box.min.y>-1 && box.max.y<1 && box.min.x>-1 && box.max.x<1,'Display bounds for '+i)
+      rail.motion(true)
+      settle()
+      rail.spin(Math.PI)
+      settle()
+      rail.zoom(1.38)
+      settle()
+      rail.inspect(false)
+      settle()
+    }
+  })
+}

@@ -1,23 +1,38 @@
 # FORMA
 
-An independent concept store for a 12-piece menswear collection. Every garment is an original visualization inspired by a designer. Product details, prices and sizes are illustrative. The demo checkout has no payment or fulfillment integrations.
+An interactive fashion concept store with 36 pieces from 23 designer-inspired collections. The images, size ranges and prices are illustrative. The bag has a demo checkout with no payment or fulfillment integration.
 
-## Run the editable site
+## Run locally
 
-From this folder, run `python3 -m http.server 8080 --directory dist` and open [the wardrobe](http://localhost:8080). Any static host can serve the contents of `dist`. No install or build is required. For direct offline use, open the separately supplied Forma-Wardrobe.html file in a modern browser.
+Use Node.js 22 or newer and Python 3. No package installation is needed to run the site or the tests.
+
+If you already have the project, open a terminal in its root and run `npm run dev`. For a fresh copy, run the following commands.
+
+```sh
+git clone https://github.com/necromancerrr/Forma.git
+cd Forma
+npm run dev
+```
+
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080) in a modern browser. Press **Control+C** in the terminal to stop the server.
+
+If you only have Python 3, run `python3 -m http.server 8080 --bind 127.0.0.1 --directory dist` in the project root. To host the website, serve the contents of `dist` from a static web server.
 
 ## Explore
 
-- Drag, swipe, scroll, or use the left and right keys to turn the rail. Select a side garment to center it. Select the center piece to open its details.
-- Drag an individual piece horizontally to turn it, or vertically to tilt. The rotation control flips the piece. Use the zoom control to inspect the fabric.
-- Use Store to filter and sort. Press / for search. Press Escape to close a panel or return to the previous view.
-- Wishlist and bag contents use local browser storage when allowed. The site uses a simpler carousel if WebGL 2 is unavailable.
+- Choose Men, Women or Accessories. Swipe up or down over the rail, or press the up and down keys, to change rooms. Each room remembers your last selection for the current visit. Choose the active room again to replay its entrance.
+- Drag horizontally, scroll or use the left and right keys to move through a room. Select a garment on the side to bring it forward. Select the center garment or View piece for inspection.
+- Use the play control for a tour across the three rooms. Interacting with the wardrobe stops the tour.
+- In the piece viewer, drag to turn and tilt the item, use the turn control to see the back, or try the motion button. Socks dance as a pair, hats flip, handbags swing and dresses twirl.
+- Use Store for filters and sorting, or Designers to see each label's collection. Press / to search. Escape closes an open panel or returns to the previous view.
+- The wishlist and bag use local storage when available. WebGL 2 enables the full 3D experience. A lightweight catalog carousel is available on devices without it. Reduced motion settings skip the room transitions and replace item choreography with a half-turn.
 
-## Source
+## Development
 
-- `dist/index.html` and `dist/style.css` define the interface and responsive layouts.
-- `dist/app.js` handles navigation, accessible controls, the catalog, local storage and the demo bag.
-- `dist/rail.js` builds the rail, hangers, garment surfaces, materials and camera in Three.js. Each garment uses two shaped surfaces and distinct front and back views. These are approximations of cloth volume, so the side seams can show texture stretching.
-- `dist/collection.js` contains product metadata and display order. The numeric IDs match the textures and profiles.
-- `dist/shapes.js` contains per-column silhouette samples used to construct each garment. The textures in `dist/assets` are generated studio views, with f for front and b for back.
-- `dist/vendor` contains Three.js and its MIT license.
+Run `npm test` for the catalog checks and scene tests across six viewport sizes. The tests exercise geometry, ray picking, camera framing and motion timing without a browser or GPU. They do not test shader compilation, CSS rendering or real device performance.
+
+To create a single file for offline use, run `npm install` followed by `npm run offline`. Open `Forma-Atelier.html` directly in your browser. The generated file is excluded from Git.
+
+The site uses vendored Three.js under its MIT license in `dist/vendor`. The catalog and display order live in `dist/collection.js`. Geometry profiles in `dist/shapes.js` match the local product textures in `dist/assets`. Each garment uses shaped front and back surfaces. Both sides of the socks share the same knit pattern. Some seams and edges may stretch at steep angles.
+
+The three ceiling assemblies, camera and motion logic live in `dist/rail.js`. The controls, catalog and bag are in `dist/app.js`. Layout and room lighting are in `dist/style.css`.
