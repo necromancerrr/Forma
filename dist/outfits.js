@@ -1,6 +1,6 @@
-import {items,part} from './collection.js?v=6'
-import {suggest,shareCode,parseLook,draggable} from './stylist.js?v=6'
-import {profile,forms,presets,fields,ranges,stances,finishes,fitNote} from './tailor.js?v=6'
+import {wardrobeItems as items,part} from './collection.js?v=7'
+import {suggest,shareCode,parseLook,draggable} from './stylist.js?v=7'
+import {profile,forms,presets,fields,ranges,stances,finishes,fitNote} from './tailor.js?v=7'
 
 const slots=['Top','Bottom','Shoes','Socks','Hat','Bag','Watch']
 const price=ids=>'$'+ids.reduce((n,i)=>n+items[i].price,0).toLocaleString('en-US')
@@ -174,7 +174,7 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    if(adjusting){
      const readout=$('.fit-readout')
      const pieces=['Top','Bottom'].map(name=>items[ids.find(i=>part(items[i])===name)]).filter(Boolean)
-     const notes=pieces.map(p=>[(p.category==='Dresses'?'Dress':part(p))+' '+selectedSize(p),fitNote(p,fit)])
+     const notes=pieces.map(p=>[(p.category==='Dresses'?'Dress':part(p))+' '+selectedSize(p),p.record?p.record.length+' cm · Photo model':fitNote(p,fit)])
      if(!notes.length)notes.push(['No clothing','Add a top or bottom'])
      const key=JSON.stringify(notes)
      if(key!==readout.dataset.notes){
@@ -200,6 +200,9 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    $('[data-fit=undo]').disabled=!past.length
    $('[data-fit=redo]').disabled=!future.length
    $('[data-fit=complete]').disabled=!suggest(ids,fit.form).length
+   const share=$('[data-fit=share]')
+   share.disabled=ids.some(i=>items[i].record)
+   share.title=share.disabled?'Personal pieces stay on this device':'Share this look'
    if(is3D)$('[data-fit=compare]').setAttribute('aria-pressed',!!reference)
    $('.look-tools').hidden=adjusting
    $('.fit-total .row').hidden=adjusting
@@ -214,7 +217,7 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    if(slot!==shown&&!adjusting){
      if(shown)scroll.set(shown,[grid.scrollTop,grid.scrollLeft])
      shown=slot
-     grid.innerHTML=items.filter(p=>part(p)===slot).map(p=>'<button data-wear="'+p.i+'" title="Drag onto the mannequin or select to try on" aria-label="'+p.brand+' '+p.name+'"><img src="'+p.src+'" draggable="false" alt=""><strong>'+p.brand+'</strong><span>'+price([p.i])+'</span></button>').join('')
+     grid.innerHTML=items.filter(p=>part(p)===slot).sort((a,b)=>Number(!!b.record)-Number(!!a.record)).map(p=>'<button data-wear="'+p.i+'" title="Drag onto the mannequin or select to try on" aria-label="'+p.brand+' '+p.name+'"><img src="'+p.src+'" draggable="false" alt=""><strong>'+p.brand+'</strong><span>'+(p.record?p.name:price([p.i]))+'</span></button>').join('')
      const [top,left]=scroll.get(slot)||[0,0]
      grid.scrollTop=top;grid.scrollLeft=left
      const tab=$('[data-slot="'+slot+'"]'),bar=$('.fit-tabs')
@@ -286,7 +289,7 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    }
  })
  document.addEventListener('keydown',e=>{
-   if(frame.hidden||drawer.open||!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='z')return
+   if(frame.hidden||drawer.open||document.querySelector('#personal')?.open||!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='z')return
    e.preventDefault();e.shiftKey?rewind(future,past):rewind(past,future)
  })
  frame.addEventListener('click',event=>{
@@ -337,5 +340,22 @@ export function outfitStudio({rail,icon,read,showPanel,openProduct,go}){
    store();update()
    if(d.fit==='done')$('[data-fit=adjust]').focus({preventScroll:true})
  })
- return {render(){lastLook='';lastFit='';update();if(reference)rail.compare?.(reference)},savedPanel,style,importLook}
+ function refreshPersonal(removed){
+   shown=''
+   if(removed!=null){
+     const forget=list=>list.filter(i=>i!==removed)
+     ids=forget(ids)
+     for(let j=looks.length-1;j>=0;j--){
+       looks[j].ids=forget(looks[j].ids)
+       if(!looks[j].ids.length)looks.splice(j,1)
+     }
+     if(reference?.ids.includes(removed)){
+       reference=null;rail.compare?.(null);frame.dataset.pair=''
+     }
+     past.length=future.length=0;editing=-1
+     store()
+   }
+   if(!frame.hidden)update()
+ }
+ return {refreshPersonal,render(){lastLook='';lastFit='';update();if(reference)rail.compare?.(reference)},savedPanel,style,importLook}
 }

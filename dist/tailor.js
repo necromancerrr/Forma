@@ -166,7 +166,7 @@ export function tailored(source,id,height,width){
  }
  const clone=layer=>{
    const mat=layer.material.clone()
-   mat.uniforms.tex.value=layer.material.uniforms.tex.value
+   for(const key of ['tex','opposite'])mat.uniforms[key].value=layer.material.uniforms[key].value
    return mat
  }
  const panels=source.layers.slice(0,2)
@@ -200,21 +200,24 @@ export function tailored(source,id,height,width){
  const offset=new Map(edgeIds.map((i,j)=>[i,j*3]))
  const rim=new T.BufferGeometry(),rimIndex=[]
  const n=edgeIds.length*3
+ const pair=new T.BufferAttribute(new Float32Array(n*3),3)
  const edgePos=new T.BufferAttribute(new Float32Array(n*3),3)
  const uv=new T.BufferAttribute(new Float32Array(n*2),2)
  const drop=new T.BufferAttribute(new Float32Array(n),1)
  const attr=front.m.geometry.attributes
  for(const i of edgeIds)for(let j=0;j<3;j++){
    const k=offset.get(i)+j
-   uv.setXY(k,mix(attr.uv.getX(i),.5,.021),mix(attr.uv.getY(i),.5,.014))
+   uv.setXY(k,attr.uv.getX(i),attr.uv.getY(i))
+   pair.setXYZ(k,attr.selvedge.getX(i),attr.selvedge.getY(i),0)
    drop.setX(k,attr.drop?.getX(i)??front.ref[i*11+2])
  }
  for(const [i,j] of outline)for(let k=0;k<2;k++){
    const a=offset.get(i)+k,b=offset.get(j)+k
    rimIndex.push(b,a,a+1,b,a+1,b+1)
  }
+ rim.setAttribute('selvedge',pair)
  rim.setAttribute('position',edgePos);rim.setAttribute('uv',uv);rim.setAttribute('drop',drop);rim.setIndex(rimIndex)
- const seamMat=clone(panels[0]);seamMat.uniforms.brightness.value=.79
+ const seamMat=clone(panels[0])
  seamMat.side=T.DoubleSide
  const seam=attach(rim,seamMat)
  layers.push({m:seam})
@@ -235,7 +238,7 @@ export function tailored(source,id,height,width){
    const cut=pattern(id,size),ease=cut.width
    const anchor=a.rise(cut.origin),edge=anchor-cut.drop
    const topCut=pants&&top!=null?pattern(top,a.topSize):null
-   const topHem=topCut?a.rise(neckline)-topCut.drop:-Infinity
+   const topHem=topCut?(a.topEdge??a.rise(neckline)-topCut.drop):-Infinity
    const load=(pants?a.seat/cut.seat:a.breadth/cut.shoulders)
    const slack=clamp((1.14-load)/.37)
    for(const {m,sign,pos,ref} of [front,back]){
@@ -316,10 +319,21 @@ export function tailored(source,id,height,width){
      const i=edgeIds[j],k=j*3
      const x=front.pos.getX(i),y=front.pos.getY(i),z1=front.pos.getZ(i),z2=back.pos.getZ(i)
      edgePos.setXYZ(k,x,y,z1)
-     edgePos.setXYZ(k+1,x+.006*Math.sign(x),y,(z1+z2)*.5)
+     // Keep the rolled seam allowance independent of wearer measurements.
+     const normal=panels[0].geometry.attributes.normal
+     const bevel=.012
+     edgePos.setXYZ(k+1,x+bevel*normal.getX(i),y+bevel*normal.getY(i),(z1+z2)*.5)
      edgePos.setXYZ(k+2,x,y,z2)
    }
    edgePos.needsUpdate=true;rim.computeVertexNormals();rim.computeBoundingSphere()
+   // Stitch the outer normals into the gusset, keeping both UV islands.
+   const sideNormal=rim.attributes.normal
+   for(let j=0;j<edgeIds.length;j++)for(const f of [0,1]){
+     const norm=layers[f].m.geometry.attributes.normal,k=j*3+2*f,i=edgeIds[j]
+     const x=norm.getX(i)+sideNormal.getX(k),y=norm.getY(i)+sideNormal.getY(k),z=norm.getZ(i)+sideNormal.getZ(k)
+     const len=Math.hypot(x,y,z)||1
+     norm.setXYZ(i,x/len,y/len,z/len);sideNormal.setXYZ(k,x/len,y/len,z/len)
+   }
    for(const {g,pos,sign,to,normal} of inside){
      for(let k=0;k<pos.count;k++){
        to.setXYZ(k,pos.getX(k)-.009*normal.getX(k),pos.getY(k)-.009*normal.getY(k),pos.getZ(k)-.009*normal.getZ(k)-.002*sign)

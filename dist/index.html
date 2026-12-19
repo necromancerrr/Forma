@@ -11,9 +11,10 @@
 <link rel="preload" href="assets/f1.webp" as="image">
 <link rel="preload" href="assets/f2.webp" as="image">
 <link rel="modulepreload" href="vendor/three.module.min.js">
-<link rel="modulepreload" href="rail.js?v=6">
+<link rel="modulepreload" href="rail.js?v=7">
 <link rel="modulepreload" href="shapes.js">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="personal.css?v=7">
 </head>
 <body>
 <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
@@ -38,7 +39,7 @@
 <header>
  <button id="mobilemenu" data-action="menu" aria-label="Menu"><svg><use href="#menu"/></svg></button>
  <button class="logo" data-page="wardrobe" aria-label="Forma home">FORMA<sup>®</sup></button>
- <nav aria-label="Primary"><button data-page="wardrobe" class="active">Wardrobe</button><button data-page="store">Store</button><button data-page="designers">Designers</button><button data-page="outfits">Outfits</button></nav>
+ <nav aria-label="Primary"><button data-page="wardrobe" class="active">Wardrobe</button><button data-page="store">Store</button><button data-page="designers">Designers</button><button data-page="outfits">Outfits</button><button data-action="pieces">My pieces</button></nav>
  <div class="tools"><button data-action="search" aria-label="Search"><svg><use href="#search"/></svg></button><button data-action="saved" aria-label="Wishlist"><svg><use href="#heart"/></svg><i id="hasSaved" hidden></i></button><button data-action="bag" aria-label="Shopping bag"><svg><use href="#bag"/></svg><span id="count">0</span></button></div>
 </header>
 <main>
@@ -57,6 +58,6 @@
 <div id="intro" hidden><div class="veil"></div><div class="beam"></div><div class="beam"></div><div class="beam"></div><strong>FORMA<sup>®</sup></strong><button data-action="skip">Skip intro <svg><use href="#next"/></svg></button></div>
 <dialog id="drawer" aria-labelledby="drawerTitle"></dialog>
 
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

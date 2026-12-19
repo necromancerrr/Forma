@@ -1,10 +1,11 @@
-import {sizeBand} from './watches.js?v=6'
-import {drape} from './drape.js?v=6'
+import {hat} from './hats.js'
+import {sizeBand} from './watches.js?v=7'
+import {drape} from './drape.js?v=7'
 import {lightStudio} from './studio.js'
 import * as T from './vendor/three.module.min.js'
-import {displayRoom,positionDisplay} from './displays.js?v=6'
-import {makeFigure} from './figure.js?v=6'
-import {items,img,groups,zipper} from './collection.js?v=6'
+import {displayRoom,positionDisplay} from './displays.js?v=7'
+import {makeFigure} from './figure.js?v=7'
+import {items,wardrobeItems,img,groups,zipper} from './collection.js?v=7'
 import {shapes} from './shapes.js'
 
 const TAU=Math.PI*2, N=12, STEP=TAU/N, R=4.53, Z=3.56
@@ -40,7 +41,7 @@ function form(id,front){
  const points=decode(shape.vertices),triangles=decode(shape.triangles)
  const count=points.length/7
  const p=new Float32Array(count*3),uv=new Float32Array(count*2),drop=new Float32Array(count)
- const sign=front?1:-1
+ const sign=front?1:-1,edge=new Float32Array(count*3)
  const thickness=[.34,.296,.25,.171,.258,.228,.249,.35,.3,.265,.208,.334,
  .267,.218,.161,.215,.16,.19,.185,.20,.19,.23,.18,.29,
  .32,.32,.32,.32,.43,.45,.45,.48,.64,.73,.61,.61,.193,.214,.185,.201][id]
@@ -51,7 +52,12 @@ function form(id,front){
    drop[j]=v
    const x=(u-.5)*w,ax=Math.abs(2*u-1)
    const dist=clamp(points[k+2]/65535*h/radius)
-   const round=Math.sqrt(1-(1-dist)**2)*(.65+.35*ease(phase(dist,0,.49)))
+   const round=Math.sqrt(1-(1-dist)**2)
+   // Both registered photos share a narrow band, measured in physical
+   // distance from the perimeter. A photo from only one side smears here.
+   edge[3*j]=points[k+(front?5:3)]/65535
+   edge[3*j+1]=1-points[k+(front?6:4)]/65535
+   edge[3*j+2]=dist
    const arm=.57+.29*v
    const fold=id>=24&&id<36?0:.011*Math.sin(x*13+v*6)+.006*Math.cos(x*28-v*7)
    const volume=id>=24?1:.69+.31*bell(ax,.51)+.144*bell(ax-arm,.14)-.232*bell(ax-arm+.19,.076)
@@ -74,27 +80,45 @@ function form(id,front){
  const g=new T.BufferGeometry()
  g.setAttribute('position',new T.BufferAttribute(p,3))
  g.setAttribute('uv',new T.BufferAttribute(uv,2))
+ g.setAttribute('selvedge',new T.BufferAttribute(edge,3))
  g.setAttribute('drop',new T.BufferAttribute(drop,1))
  g.setIndex(new T.BufferAttribute(triangles,1))
  g.computeVertexNormals()
  return g
 }
 
+// One normal on both sides of a sewn edge. The position is duplicated
+// because each panel has its own UV island. Keep the zipper edges separate.
+function smoothJoin(front,back){
+ const a=front.attributes.normal,b=back.attributes.normal
+ const edge=front.attributes.selvedge
+ for(let j=0;j<a.count;j++){
+   if(edge.getZ(j)>0)continue
+   const x=a.getX(j)+b.getX(j),y=a.getY(j)+b.getY(j),z=a.getZ(j)+b.getZ(j)
+   const n=Math.hypot(x,y,z)
+   if(n<.01)continue
+   for(const normal of [a,b])normal.setXYZ(j,x/n,y/n,z/n)
+ }
+ a.needsUpdate=b.needsUpdate=true
+}
 const vert=`
+attribute vec3 selvedge;
+varying vec3 otherUV;
+varying vec3 fibrePoint;
 varying vec3 n;
 varying vec3 v;
 varying vec2 st;
 void main(){
  vec4 p=modelViewMatrix*vec4(position,1.);
  n=normalize(normalMatrix*normal);
- v=-p.xyz;st=uv;
+ v=-p.xyz;st=uv;otherUV=selvedge;fibrePoint=position;
  gl_Position=projectionMatrix*p;
 }`
 function fabric(id,front,render){
  const map=loader.load(img(id,front?'f':'b'),render)
  map.anisotropy=8
  return new T.ShaderMaterial({
-   uniforms:{nap:{value:[1,8,9,13,15,17,23,24,25,26,27,32,34].includes(id)?1:0},pull:{value:new T.Vector3()},pin:{value:new T.Vector3()},chain:{value:drape(id).chain},sway:{value:0},fold:{value:0},tex:{value:map},brightness:{value:1},gloss:{value:[0,4,7,12,16,21,28,29,30,31,39].includes(id)?.21:.04}},
+   uniforms:{opposite:{value:null},nap:{value:[1,8,9,13,15,17,23,24,25,26,27,32,34].includes(id)?1:0},pull:{value:new T.Vector3()},pin:{value:new T.Vector3()},chain:{value:drape(id).chain},sway:{value:0},fold:{value:0},tex:{value:map},brightness:{value:1},gloss:{value:[0,4,7,12,16,21,28,29,30,31,39].includes(id)?.21:.04}},
    vertexShader:'uniform vec3 pull; uniform vec3 pin; attribute float drop; uniform vec2 chain[8]; uniform float sway; uniform float fold;\n'+vert.replace('vec4 p=modelViewMatrix*vec4(position,1.);',
      `vec3 cloth=position;
        vec3 offset=position-pin;
@@ -119,6 +143,14 @@ function fabric(id,front,render){
        vec4 p=modelViewMatrix*vec4(cloth,1.);`),fragmentShader:`
    varying vec3 n; varying vec3 v; varying vec2 st;
    uniform float nap;
+   uniform sampler2D opposite;
+   varying vec3 otherUV;
+   varying vec3 fibrePoint;
+   float grain(vec3 p){
+     p=fract(p*vec3(.1031,.1030,.0973));
+     p+=dot(p,p.yxz+33.33);
+     return fract((p.x+p.y)*p.z);
+   }
    uniform sampler2D tex; uniform float brightness; uniform float gloss;
    void main(){
     vec4 c=texture2D(tex,st);
@@ -129,9 +161,23 @@ function fabric(id,front,render){
       if(c.a<.5)c=texture2D(tex,st+offset*4.);
     }
     if(c.a<.35) c=texture2D(tex,mix(st,vec2(.5),.055));
+    // Mix low frequencies from both photos around the roll of a
+    // sleeve. Use geometric coordinates for fibre detail across the turn.
+    float edge=1.-smoothstep(.0,.47,otherUV.z);
+    if(edge>.001){
+      // Both sides evaluate the same sample pair, including outside
+      // the alpha mask. Divide by coverage to avoid a dark outline.
+      vec4 own=textureLod(tex,st,1.15+2.1*edge);
+      vec4 rear=textureLod(opposite,otherUV.xy,1.15+2.1*edge);
+      vec3 tone=(own.rgb+rear.rgb)/max(.12,own.a+rear.a);
+      tone=mix(c.rgb,tone,smoothstep(.1,.5,own.a+rear.a));
+      float weave=grain(floor(fibrePoint*251.))-.5;
+      vec3 thread=tone*(1.+(.089+.12*nap)*weave);
+      c.rgb=mix(c.rgb,thread,edge);
+    }
     vec3 normal=normalize(n);
     vec3 facet=normalize(cross(dFdx(v),dFdy(v)));
-    normal=normalize(mix(normal,facet,.16));
+    normal=normalize(mix(normal,facet,.045*(1.-edge)));
     float d=clamp(dot(normal,normalize(v)),0.,1.);
     float light=dot(normal,normalize(vec3(-.65,.5,.9)));
     float fres=pow(1.-d,3.);
@@ -140,7 +186,7 @@ function fabric(id,front,render){
     float freq=215.;
     float attenuation=1.-smoothstep(.20,.62,fwidth(st.x)*freq);
     float strand=sin(st.x*freq*6.283+1.28*sin(st.y*615.));
-    float fiber=nap*(.049*fres+attenuation*(.039*strand+.018*strand*strand));
+    float fiber=nap*(1.-edge)*(.049*fres+attenuation*(.039*strand+.018*strand*strand));
     gl_FragColor=vec4((c.rgb*(1.+fiber)*(.82+.16*light+.075*d)+gloss*(.41*spec+.43*fres+.20*sheen))*brightness,1.);
    }`
  })
@@ -347,7 +393,8 @@ function fitting(id,cloth,layers,metal){
     slider.position.set(0,(.5-end)*h+.064,railDepth+.32*clamp(.17+t*.8-end)*t+.054)
   }
   pos.needsUpdate=true;front.computeVertexNormals()
-  if(!zip){rear.needsUpdate=true;reverse.computeVertexNormals()}
+  rear.needsUpdate=true;reverse.computeVertexNormals()
+  smoothJoin(front,reverse)
   last=value;previous=drive
  }
 }
@@ -388,7 +435,15 @@ function railParts(room,wake){
     for(const sign of [-1,1])mesh(new T.BoxGeometry(.092,.256,.085),metal,mount,sign*width*.377,-.489,.079)
    }else hook=hanger(mount,metal,black,id)
    const layers=[],parts=[]
+   const isHat=id>=32&&id<=35
+   if(isHat){
+     const piece=hat(id,spreadWidth(id),heights[id])
+     cloth.add(piece);parts.push(piece)
+     piece.traverse(o=>{if(o.isMesh){o.userData.index=i;pickables.push(o)}})
+   }else{
    const skins=[true,false].map(front=>[form(id,front),fabric(id,front,wake)])
+   smoothJoin(skins[0][0],skins[1][0])
+   for(const [j,[,mat]] of skins.entries())mat.uniforms.opposite.value=skins[1-j][1].uniforms.tex.value
    for(let n=0;n<(isSock(id)?2:1);n++){
      const piece=new T.Group()
      cloth.add(piece);parts.push(piece)
@@ -397,7 +452,8 @@ function railParts(room,wake){
       l.userData.index=i;layers.push(l);pickables.push(l)
      }
    }
-   if(room===2&&id>=32){
+   }
+   if(isHat){
     const plate=mesh(new T.CylinderGeometry(1.51,1.51,.045,56),new T.MeshStandardMaterial({color:0x88b5c9,transparent:true,opacity:.24,depthWrite:false,roughness:.1}),mount,0,-drop-heights[id]*1.09-.11)
     const edge=mesh(new T.TorusGeometry(1.501,.012,6,56),metal,mount,0,plate.position.y)
     edge.rotation.x=Math.PI/2
@@ -501,7 +557,7 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
    if(other?.root.parent)scene.remove(other.root)
    paired=!!ref
    if(ref){
-     other??=makeFigure(source,heights,spreadWidth)
+     other??=makeFigure(source,heights,spreadWidth,wake)
      other.adjust({...ref.fit,idle:false},true);other.dress(ref.ids,true)
      scene.add(other.root)
    }
@@ -511,7 +567,7 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
    endPull()
    styling=Boolean(ids)
    if(styling){
-     figure??=makeFigure(source,heights,spreadWidth)
+     figure??=makeFigure(source,heights,spreadWidth,wake)
      if(!figure.root.parent){
        retire();scene.add(figure.root)
        turn=angle=fitView?.turn??-.115;tilt=targetTilt=fitView?.tilt??0
@@ -601,8 +657,11 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
    if(sleeping)return
    if(document.hidden===true&&renderer.isWebGLRenderer)return
    adapt(time-last)
-   const dt=clamp((time-last)/1000,.002,.038);last=time
-   const glide=k=>reduce.matches?1:1-Math.exp(-dt*k)
+   // The physics timestep is bounded independently of the UI clock.
+   // A slow GPU should never stretch a 1.3 s scene change over 30 s.
+   const elapsed=clamp((time-last)/1000,.002,.27);last=time
+   const dt=Math.min(.038,elapsed)
+   const glide=k=>reduce.matches?1:1-Math.exp(-elapsed*k)
    const pulling=settlePull(dt)
    const old=current
    if(!drag||detail)current=mix(current,goal,glide(8.9))
@@ -611,11 +670,11 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
    focus=mix(focus,detail?1:0,glide(9.7))
    if(Math.abs(focus-Number(detail))<.0003)focus=Number(detail)
    const f=ease(focus),r=active.room
-   stage=reduce.matches?1:Math.min(1,stage+dt/1.34)
-   motionTime=reduce.matches?1:Math.min(1,motionTime+dt/2.55)
-   kick=reduce.matches?1:Math.min(1,kick+dt/.88)
+   stage=reduce.matches?1:Math.min(1,stage+elapsed/1.34)
+   motionTime=reduce.matches?1:Math.min(1,motionTime+elapsed/2.55)
+   kick=reduce.matches?1:Math.min(1,kick+elapsed/.88)
    if(spinTime>0){
-     spinTime=Math.max(0,spinTime-dt)
+     spinTime=Math.max(0,spinTime-elapsed)
      turn=spinStart+ease(1-spinTime/3.42)*TAU
    }
    const push=clamp((angle-wasTurn)/dt,-7,7)
@@ -632,12 +691,12 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
      let moving=figure.draw(dt,angle,tilt,reduce.matches)
      if(paired)moving=other.draw(dt,angle,tilt,reduce.matches)||moving
      // Keep the pedestal anchored while measurements change.
-     const center=.315
+     const center=compact?.315:.19
      camera.position.set(0,center+.58,D)
      camera.lookAt(0,center,0)
      const side=compact?0:height<=540?Math.min(365,width*.48):clamp(width*.39,365,535)
      const span=Math.max(7.21*height/
-       (compact?Math.max(147,height*.54-117):Math.max(152,height-176)),(paired?6.45:4.25)*height/(width-side))
+       (compact?Math.max(147,height*.54-117):Math.max(152,height-222)),(paired?6.45:4.25)*height/(width-side))
      const spacing=paired?Math.min(2.41,span*(width-side)/height*.25):0
      figure.root.position.x=-spacing
      if(paired)other.root.position.x=spacing
@@ -650,7 +709,7 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
    }
    const lookY=mix(r>=3?-1.945:-1.79,-1.945,f)
    const N=active.rack.length,STEP=TAU/N
-   intro=Math.min(1,intro+dt/2.03)
+   intro=Math.min(1,intro+elapsed/2.03)
    opened=mix(opened,Number(feature),glide(7.5))
    if(Math.abs(opened-Number(feature))<.001)opened=Number(feature)
    const transit=Math.sin(Math.PI*stage)**2
@@ -661,11 +720,20 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
    const side=compact?0:height<=540?Math.min(365,width*.48):clamp(width*.39,365,535)
    const room=compact?height*.54-126:height-Math.min(116,Math.max(72,height*.112))-102
    const id=items[selected].id,h=heights[id],sw=spreadWidth(id)
-   const displayHeight=Math.max(h,id>=32?sw*.87:0)+.25
-   const detailSpan=Math.max(displayHeight*height/room,(sw+.25)*height/((width-side)*.77))*D/(D-Z)/zoom
+   // Reserve the CTA and navigation bands before sizing each display.
+   // A strap can extend beyond the dial at the longest bracelet setting.
+   const padTop=compact?125:height<=540?53:clamp(height*.112,72,116)
+   const caption=compact?(height<691?185:Math.max(194,height*.115+127)):
+     height<=540?(width<=746?122:90):height<=690?156:height*.057+159
+   const usable=Math.max(140,height-padTop-caption)
+   const standSpan=r===4?Math.max(4.55*height/usable*D/(D-Z-.48),3.2/ar*D/(D-Z)):0
+   const displayHeight=Math.max(h,id>=32?sw*.88:0)+.25
+   const viewWidth=id>=46?2.58:sw
+   const detailSpan=Math.max(displayHeight*height/(room*.895),(viewWidth+.25)*height/((width-side)*.77))*D/(D-Z)/zoom
    const lift=1+transit*.14+.27*(1-ease(intro))
-   camera.fov=360/Math.PI*Math.atan(mix(span*lift,detailSpan*(1+.17*Math.sin(Math.PI*motionTime)**2),f)/(D*2))
-   const cy=mix(r>=3?.422:compact?.397:.421,compact?.27+15/height:.5,f)
+   camera.fov=360/Math.PI*Math.atan(mix((standSpan||span)*lift,detailSpan*(1+.17*Math.sin(Math.PI*motionTime)**2),f)/(D*2))
+   const cy=mix(r===4?(padTop+usable*.48)/height:r===3?.422:compact?.397:.421,
+      compact?.27+10/height:.5,f)
    camera.setViewOffset(width,height,side*.5*f+dx,(.5-cy)*height+dy,width,height)
    camera.updateProjectionMatrix()
    if(leaving){
@@ -735,7 +803,7 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
      if(accessory){
         cloth.rotation.z+=pop*(socks?.055:.14)
         if(!socks)cloth.rotation.y+=pop*.37
-        if(id>=32)cloth.position.y+=pop*.095
+        if(id>=32){cloth.position.y+=pop*.095;cloth.rotation.x+=(id===33?.09:-.078)*(1-f)}
      }
      if(socks){
        for(const [j,part] of parts.entries()){
@@ -805,7 +873,7 @@ export function createRail(canvas,onChange,onOpen,onVertical,onFeature,onZoom){
    cast.setFromCamera({x:2*(e.clientX-rect.left)/width-1,y:1-2*(e.clientY-rect.top)/height},camera)
    const target=styling?figure.root:active.rack[items[selected].slot].cloth
    const hit=cast.intersectObject(target,true).find(h=>{
-     const id=items[h.object.userData.index]?.id
+     const id=wardrobeItems[h.object.userData.index]?.id
      return (id<24||id>=36&&id<40)&&h.object.material.uniforms?.pull
    })
    if(!hit)return

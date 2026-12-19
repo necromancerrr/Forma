@@ -1,8 +1,10 @@
-import {scanGallery} from './scans.js?v=6'
-import {createRail} from './rail.js?v=6'
-import {effects,introduction} from './effects.js?v=6'
-import {outfitStudio} from './outfits.js?v=6'
-import {items,img,rooms,groups,zipper,part} from './collection.js?v=6'
+import {personalGallery} from './personal.js'
+import {allPieces,visitStudioPage} from './pieces.js'
+import {scanGallery} from './scans.js?v=7'
+import {createRail} from './rail.js?v=7'
+import {effects,introduction} from './effects.js?v=7'
+import {outfitStudio} from './outfits.js?v=7'
+import {items,wardrobeItems,registerPiece,img,rooms,groups,zipper,part} from './collection.js?v=7'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const money=p=>'$'+p.toLocaleString('en-US')
 const icon=name=>'<svg aria-hidden="true"><use href="#'+name+'"/></svg>'
@@ -229,7 +231,7 @@ function guide(){
  showPanel('guide','Size guide','<div class="guide"><p>'+intro+'</p><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table><p>If you fall between sizes, choose the larger one.</p></div>')
 }
 function menu(){
- showPanel('menu','Menu','<div class="menuLinks"><button data-page="wardrobe">Wardrobe</button><button data-page="store">Store</button><button data-page="designers">Designers</button><button data-page="outfits">Outfits</button><button data-action="looks">Saved outfits</button><button data-action="saved">Wishlist ('+favorites.length+')</button></div>')
+ showPanel('menu','Menu','<div class="menuLinks"><button data-page="wardrobe">Wardrobe</button><button data-page="store">Store</button><button data-page="designers">Designers</button><button data-page="outfits">Outfits</button><button data-action="pieces">My pieces</button><button data-action="photo">Photo Studio ↗</button><button data-action="looks">Saved outfits</button><button data-action="saved">Wishlist ('+favorites.length+')</button></div>')
 }
 function advance(delta){rail.step(groups[room][wrap(items[selected].slot+delta)].i)}
 function alignSwitch(){
@@ -285,6 +287,7 @@ function feature(){
  rail.feature(open)
 }
 const actions={
+ pieces:()=>gallery.show(),photo:()=>visitStudioPage(true),
  scan:()=>scanGallery(drawer,showPanel),
  quick:()=>{quick=!quick;listing.dataset.quick=quick;$('.quick-toggle').setAttribute('aria-pressed',quick)},
  feature,wind:()=>rail.breeze(),style:()=>builder.style(selected,size),looks:()=>builder.savedPanel(),
@@ -332,7 +335,7 @@ drawer.addEventListener('click',e=>{
  if(e.target===drawer&&e.clientX<drawer.getBoundingClientRect().left)drawer.close()
 })
 document.addEventListener('keydown',e=>{
- if(drawer.open||e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey||e.altKey||e.target.type==='range')return
+ if($('#personal')?.open||drawer.open||e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey||e.altKey||e.target.type==='range')return
  if(page==='wardrobe'){
   if(e.key===' '&&e.target===document.body){e.preventDefault();setTour(!tour);return}
   setTour(false)
@@ -378,7 +381,7 @@ function fallback(){
  const api={pause(){},look(ids){
    looking=!!ids
    board.hidden=!looking;stage.hidden=looking
-   board.innerHTML=ids?ids.map(i=>'<img class="flat'+part(items[i])+'" src="'+items[i].src+'" alt="'+items[i].name+'">').join(''):''
+   board.innerHTML=ids?ids.map(i=>'<img class="flat'+part(wardrobeItems[i])+'" src="'+wardrobeItems[i].src+'" alt="'+wardrobeItems[i].name+'">').join(''):''
    if(!ids)board.style.setProperty('--k',1)
  },intro(on){if(on)api.replay()},step(i){change(i);draw()},switchRoom(r,i){api.step(i);api.replay()},replay(){if(!reduce.matches)stage.animate([{transform:'translateY(-70%) scale(.82)',opacity:0},{transform:'none',opacity:1}],{duration:720,easing:'cubic-bezier(.2,.9,.3,1)'})},motion(on){if(!on||reduce.matches)return;images[selected].querySelector('img').animate([{transform:'rotateY(0)'},{transform:'translateY(-14%) rotateY(180deg)'},{transform:'rotateY(360deg)'}],{duration:2300})},inspect(open,i=selected){detail=open;zoom=1;back=false;api.step(i)},spin(){back=!back;if(looking)board.classList.toggle('reversed');else draw()},zoom(z){zoom=z;if(looking)board.style.setProperty('--k',z);else draw()}}
  stage.onpointerdown=e=>{startX=e.clientX;startY=e.clientY;moved=false}
@@ -394,7 +397,22 @@ try{rail=createRail($('#rail'),change,openProduct,dir=>switchRoom(wrap(room+dir,
  console.warn('Using the illustrated wardrobe',error);rail=fallback()
 }
 drawer.addEventListener('close',()=>{if(!drawer.open&&drawer.dataset.kind==='scan')drawer.replaceChildren()})
-const builder=outfitStudio({rail,icon,read,showPanel,openProduct,go:()=>renderPage('outfits')})
+const records=await allPieces().catch(()=>[])
+for(const record of records)registerPiece(record)
+const builder=outfitStudio({rail,icon,read,showPanel,openProduct:(i,size)=>i>=100?gallery.show(i-100):openProduct(i,size),go:()=>renderPage('outfits')})
+const gallery=personalGallery({records,
+ onWear:i=>builder.style(i),
+ onShow(){if(drawer.open)drawer.close();rail.pause(true)},
+ onClose(){
+   rail.pause(page==='store'||page==='designers')
+   if(/^#piece/.test(location.hash))try{history.replaceState(null,'',location.href.split('#')[0])}catch{}
+ },
+ onChange(record,added){
+   if(added)registerPiece(record)
+   else delete wardrobeItems[100+record.key]
+   builder.refreshPersonal(added?null:100+record.key)
+ }
+})
 const intro=introduction(rail,reduce)
 $('.logo').addEventListener('dblclick',()=>intro.replay())
 $('#studio').addEventListener('pointerdown',()=>setTour(false))
@@ -402,6 +420,9 @@ $('#studio').addEventListener('wheel',()=>setTour(false),{passive:true})
 update()
 
 function loadShared(){
+ if(/^#(?:pieces|piece=\d+)$/.test(location.hash)){
+   intro.skip();gallery.show(Number(location.hash.slice(7)));return
+ }
  if(!window.location.hash.startsWith('#look='))return
  if(builder.importLook(window.location.hash))intro.skip()
 }

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#faf9f6">
+<title>FORMA® — Photo Studio</title>
+<meta name="description" content="Turn photos into a textured 3D model. Try it in FORMA or export a GLB.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23111' d='M0 0H40V40H0Z'/%3E%3Cpath fill='%23fff' d='M8 6H33V13H16V18H29V24H16V35H8Z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="photo.css?v=7">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></symbol>
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+ <symbol id="upload" viewBox="0 0 24 24"><path d="M3 15v5h18v-5M12 15V3M6 9l6-6 6 6"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="M3 16v4h18v-4M12 3v12M7 10l5 5 5-5"/></symbol>
+ <symbol id="turn" viewBox="0 0 24 24"><path d="M16 15.7c3.8-.58 6-2.22 6-4.04 0-2.55-4.47-4.62-10-4.62S2 9.11 2 11.66c0 2.38 3.85 4.45 9.4 4.45m-3-3.14 3.25 3.1-3.25 3.17"/></symbol>
+ <symbol id="play" viewBox="0 0 24 24"><path d="M7 4.8 19.5 12 7 19.2Z" fill="currentColor"/></symbol>
+ <symbol id="pause" viewBox="0 0 24 24"><path d="M9 6v12m6-12v12" stroke-width="3"/></symbol>
+ <symbol id="flip" viewBox="0 0 24 24"><path d="M3 8h18l-4-4M21 16H3l4 4"/></symbol>
+ <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+ <symbol id="minus" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+ <symbol id="home" viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6"/></symbol>
+</svg>
+<header>
+ <div class="identity"><button class="mark" id="homeLink" aria-label="Open FORMA wardrobe">FORMA<sup>®</sup></button><span>Photo Studio</span></div>
+ <div class="pages"><button id="openFile"><svg><use href="#upload"/></svg>Import .forma</button><input id="project" type="file" hidden accept=".forma,application/json"><button id="mine">My pieces<svg><use href="#arrow"/></svg></button></div>
+</header>
+<main>
+ <section class="stage" aria-label="Model preview">
+  <div class="view"><canvas tabindex="0" aria-label="Drag to orbit. Use the left and right arrows to rotate and Home to reset."></canvas></div>
+  <div class="stage-top"><div class="live"><svg><use href="#cube"/></svg><span id="viewLabel">3D preview</span></div>
+   <div class="modes"><button id="texture" aria-pressed="true">Texture</button><button id="wire" aria-pressed="false">Mesh</button></div>
+  </div>
+  <div id="examples" aria-label="Load an example"></div>
+  <div class="stage-base">
+   <span class="hint"><svg><use href="#turn"/></svg>Drag to rotate</span>
+   <div class="tools">
+    <button id="spin" title="Auto rotate" aria-label="Auto rotate" aria-pressed="false"><svg><use href="#play"/></svg></button>
+    <button id="flipSide" title="Show back" aria-label="Show back"><svg><use href="#flip"/></svg></button>
+    <i></i>
+    <button id="less" aria-label="Zoom out" title="Zoom out"><svg><use href="#minus"/></svg></button>
+    <button id="more" aria-label="Zoom in" title="Zoom in"><svg><use href="#plus"/></svg></button>
+    <button id="reset" aria-label="Reset view" title="Reset view"><svg><use href="#home"/></svg></button>
+   </div>
+   <span id="origin">Example</span>
+  </div>
+ </section>
+ <section class="panel" aria-label="Photo settings">
+  <div>
+   <h1>Photo to 3D</h1>
+   <p>Use a straight-on photo of one item against a plain, contrasting background.</p>
+  </div>
+  <div>
+   <div class="sides" id="sides"></div>
+   <p class="fine" id="estimate">Use the same pose for both photos.</p>
+  </div>
+  <div class="fields">
+   <label class="full">Piece name<input id="name" maxlength="48" placeholder="Untitled piece"></label>
+   <label>Type<select id="kind"></select></label>
+   <label>Length <span>(cm)</span><input id="length" type="number" min="5" max="190" step="1" inputmode="numeric" required></label>
+  </div>
+  <div class="sliders">
+   <label>Depth<input type="range" id="depth" min="30" max="200" value="100"><output for="depth"></output></label>
+   <label>Folds<input type="range" id="folds" min="0" max="200" value="100"><output for="folds"></output></label>
+  </div>
+  <div class="actions">
+   <p id="message" role="status"></p>
+   <button class="solid" id="add" disabled>Add to wardrobe <svg><use href="#arrow"/></svg></button>
+   <div class="exports"><button id="glb" disabled><svg><use href="#down"/></svg>Export GLB</button><button id="save" disabled><svg><use href="#down"/></svg>Save .forma</button></div>
+   <p class="fine">Photos stay in this browser. Save a .forma file to move your piece to another device.</p>
+  </div>
+ </section>
+</main>
+<dialog id="mask" aria-labelledby="editTitle">
+ <div class="mask-head"><h2 id="editTitle">Edit cutout</h2><button id="cancel">Cancel</button></div>
+ <p>Shaded areas will be removed. Paint to refine the edges.</p>
+ <div class="pad"><canvas id="editor"></canvas></div>
+ <div class="mask-tools"><button id="erase" aria-pressed="true">Erase</button><button id="restore" aria-pressed="false">Restore</button><button id="undo">Undo</button></div>
+ <div class="sliders">
+  <label>Brush size<input type="range" id="radius" min="2" max="65" value="20"><output for="radius"></output></label>
+  <label>Removal<input type="range" id="removeBg" min="0" max="100" value="30"><output for="removeBg"></output></label>
+ </div>
+ <p class="fine">Changing removal resets brush edits. Use Undo to go back.</p>
+ <p role="alert" id="maskError"></p>
+ <button class="solid" id="apply">Apply cutout</button>
+</dialog>
+<script type="module" src="photo.js?v=7"></script>
+</body>
+</html>

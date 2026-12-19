@@ -1,4 +1,4 @@
-import {items,part} from './collection.js?v=6'
+import {wardrobeItems as items,part} from './collection.js?v=7'
 
 // Curated pairings, ordered by garment cut. The first matching look supplies
 // only missing categories, preserving every piece the wearer already chose.
@@ -18,6 +18,7 @@ export function suggest(ids,form){
  return best.filter(i=>!has(part(items[i]))&&!(part(items[i])==='Bottom'&&items[top]?.category==='Dresses')&&!(items[i].category==='Dresses'&&has('Bottom')))
 }
 export function shareCode(ids,fit){
+ if(ids.some(i=>items[i]?.record))return ""
  return '#look='+ids.map(i=>i+'-'+Math.max(0,items[i].sizes.indexOf(fit.sizes[i]??items[i].sizes[Math.floor(items[i].sizes.length/2)]))).join('.')
 }
 export function parseLook(s){

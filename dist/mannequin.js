@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.min.js'
-import {sleeveless,smooth,mix,bell} from './tailor.js?v=6'
+import {sleeveless,smooth,mix,bell} from './tailor.js?v=7'
 
 // Measurements follow the tailor space. Profiles run from bottom to top.
 // Adjacent sections share a tangent so the calf, elbow, jaw and knuckles
@@ -124,7 +124,8 @@ export function mannequin(body){
      const sleeve=wear.Top===14
      const socket=wear.Top===16?.071:sleeve?.084:.055
      const top=smooth((y-1.088)/.443)
-     const scale=a.b*(1.054-.15*a.f)
+     const exposed=a.cuffEdge==null?1:smooth((a.cuffEdge-a.rise(y)+.167)/.105)
+     const scale=a.b*(1.054-.15*a.f)*exposed
      const X=a.arm(side,y)+side*(x*scale-socket*top)
      return [X,y+(sleeve?.026:0)*top,a.reach(side,y)+z*scale-(sleeve?.009:.043)*top]
    }
@@ -183,7 +184,7 @@ export function mannequin(body){
    torso.visible=wear.Top==null
    midriff.visible=wear.Top!=null&&![10,20,14,16,22].includes(wear.Top)
    bib.visible=sleeveless(wear.Top)
-   limbs.visible=wear.Top==null||sleeveless(wear.Top)
+   limbs.visible=wear.Top==null||sleeveless(wear.Top)||a.cuffEdge!=null
    pelvis.visible=wear.Bottom==null&&!sleeveless(wear.Top)&&wear.Top!==22
    legs.visible=wear.Bottom==null||a.trouserEdge> -2.87
    feet.visible=wear.Shoes==null&&wear.Socks==null

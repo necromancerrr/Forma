@@ -1,13 +1,14 @@
 import * as T from './vendor/three.module.min.js'
-import {items,part} from './collection.js?v=6'
-import {walkingShoe} from './sneakers.js?v=6'
-import {tickWatch} from './watches.js?v=6'
-import {dimensions,proportions,profile,tailored,wrist,pattern,grade,clamp,smooth} from './tailor.js?v=6'
-import {mannequin} from './mannequin.js?v=6'
-import {drape} from './drape.js?v=6'
+import {wardrobeItems as items,part} from './collection.js?v=7'
+import {personalWear} from './wear.js?v=7'
+import {walkingShoe} from './sneakers.js?v=7'
+import {tickWatch} from './watches.js?v=7'
+import {dimensions,proportions,profile,tailored,wrist,pattern,grade,clamp,smooth,mix} from './tailor.js?v=7'
+import {mannequin} from './mannequin.js?v=7'
+import {drape} from './drape.js?v=7'
 import {softShadow} from './studio.js'
 
-export function makeFigure(source,heights,width){
+export function makeFigure(source,heights,width,wake=()=>{}){
  const root=new T.Group(),body=new T.Group(),worn=new Map()
  root.add(body)
  const figure=mannequin(body)
@@ -25,10 +26,12 @@ export function makeFigure(source,heights,width){
  let bodyOnly=false,settings=profile(),values=dimensions(settings),goal=values.slice(),dirty=true
  let lastBreath=-1,lastAngle=-.18,wind=0,force=0,wear={},clock=0,walk=0,stepOffset=0,activeIdle=false
  function build(i){
-   const p=items[i],slot=part(p),o=source(i)
+   const p=items[i],slot=part(p)
    const holder=new T.Group(),parts=[]
    const id=p.id
    body.add(holder)
+   if(p.record)return personalWear(p,holder,()=>{dirty=true;wake()})
+   const o=source(i)
    if(slot==='Top'||slot==='Bottom'){
      const cut=tailored(o,id,heights[id],width(id))
      const motion=drape(id)
@@ -49,8 +52,8 @@ export function makeFigure(source,heights,width){
        object.scale.set(w/width(id),h/heights[id],depth)
      }
      if(slot==='Hat'){
-       const hat=id===32?[.765,.5,2.662]:id===33?[.855,.413,2.59]:[.953,.455,2.579]
-       mount(m,0,hat[2],-.012,hat[0],hat[1],.629)
+       const hat=[[.726,.52,2.645],[.635,.488,2.59],[.964,.547,2.536],[.95,.545,2.536]][id-32]
+       mount(m,0,hat[2],id===33?.096:-.012,hat[0],hat[1],hat[0]/width(id))
      }else if(slot==='Bag'||slot==='Watch'){
        const y=wrist
        if(slot==='Bag'){
@@ -59,8 +62,9 @@ export function makeFigure(source,heights,width){
          m.rotation.x=.158*a.step
          m.rotation.y=-.55
        }else{
-         mount(m,a.arm(-1,y)-.041,y-.044,a.reach(-1,y)+.112,.219,.369,.195)
-         m.rotation.set(.017,-.75,-.18)
+         mount(m,a.arm(-1,y)-.078,y-.044,a.reach(-1,y)+.082,.219,.369,.195)
+         m.scale.set(.115,.10,.13)
+         m.rotation.set(.017,-.75,Math.PI/2,'YXZ')
          tickWatch(m,clock)
        }
      }else for(const [j,obj] of parts.entries()){
@@ -158,16 +162,20 @@ export function makeFigure(source,heights,width){
      a.bottomSize=worn.get('Bottom')?.size||0
      a.shoeSize=worn.get('Shoes')?.size||0
      a.sockSize=worn.get('Socks')?.size||0
-     const visible=bodyOnly?{}:wear
+     const visible=bodyOnly?{}:{...wear}
+     for(const [slot,piece] of worn)if(piece.ready===false)delete visible[slot]
+     const photoTop=worn.get('Top')?.pattern
+     const photoBottom=worn.get('Bottom')?.pattern
      // The shoulder seam and waistband are attachment points. Fit the
      // wearer inside a sleeve by bending the arm, never by moving the hand
      // up and down when a different garment size is selected.
      if(visible.Top!=null){
-       const cut=pattern(visible.Top,a.topSize)
+       const cut=photoTop||pattern(visible.Top,a.topSize)
        a.topEdge=a.rise(cut.origin)-cut.drop
-       if(![14,16].includes(visible.Top)){
+       if(cut.cuff)a.cuffEdge=a.rise(cut.origin)-cut.cuff
+       if(![14,16].includes(visible.Top)&&cut.sleeve!==null){
          const arm=a.arm
-         const sleeve=.647*cut.shoulders+.23*cut.width+.476*Math.max(0,cut.seat-cut.shoulders)
+         const sleeve=cut.sleeve??.647*cut.shoulders+.23*cut.width+.476*Math.max(0,cut.seat-cut.shoulders)
          a.arm=(d,y)=>{
            const center=d*sleeve+.041*a.lean
            return center+Math.max(-.046,Math.min(.046,(arm(d,y)-center)*.55))
@@ -175,10 +183,15 @@ export function makeFigure(source,heights,width){
        }
      }
      if(visible.Bottom!=null){
-       const cut=pattern(visible.Bottom,a.bottomSize)
+       const cut=photoBottom||pattern(visible.Bottom,a.bottomSize)
        a.trouserEdge=a.rise(cut.origin)-cut.drop
      }
-     figure.fit(a,visible,settings.finish)
+     // Keep exposed arms and the area below a cropped hem visible. Under
+     // a short-sleeved scan, tuck the mannequin inside the opaque torso.
+     if(visible.Top===5&&photoTop?.sleeve===null){
+       const across=y=>Math.min(a.across(y),mix(1.2,.82,smooth((a.rise(y)-a.topEdge+.07)/.22)))
+       figure.fit({...a,across},{...visible,Top:null},settings.finish)
+     }else figure.fit(a,visible,settings.finish)
      for(const [j,m] of contacts.entries()){
        const d=j?1:-1
        m.position.set(a.stance(d,-3.07)+a.axis(-3.07),-3.072,.19+a.stride(d,-3.07)+a.leanZ(-3.07))
@@ -187,8 +200,8 @@ export function makeFigure(source,heights,width){
        m.material.uniforms.density.value=.56-2.45*a.lift(d,-3)
      }
      for(const piece of worn.values()){
-       piece.holder.visible=!bodyOnly
-       if(!bodyOnly)piece.fit(a,wear.Top)
+       piece.holder.visible=!bodyOnly&&piece.ready!==false
+       if(piece.holder.visible)piece.fit(a,visible.Top)
      }
      dirty=false
    }
@@ -196,6 +209,7 @@ export function makeFigure(source,heights,width){
    const gust=wind>0?Math.sin(wind*5.52)*Math.sin(wind*Math.PI/2.62)*.168:0
    force=instant?0:force*Math.exp(-dt*8.3)
    for(const [slot,piece] of worn){
+     if(piece.ready===false)continue
      const {holder,motion}=piece
      piece.t=instant?1:clamp(piece.t+dt/.46)
      const u=1-piece.t,side=['Watch','Top','Socks'].includes(slot)?-1:1

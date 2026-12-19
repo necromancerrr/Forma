@@ -1,10 +1,10 @@
-# FORMA V6
+# FORMA V7
 
 An interactive fashion concept store with 52 pieces across five collections and 29 designer labels. The images, size ranges and prices are illustrative. The bag has a demo checkout with no payment or fulfillment integration.
 
 ## Run locally
 
-Use Node.js 22 or newer and Python 3. The site and default tests run without package installation. The optional DOM tests and standalone build use the development dependencies.
+Use Node.js 22 or newer and Python 3. The site and default tests run without package installation. Only the optional DOM test needs `npm install`.
 
 If you already have the project, open a terminal in its root and run `npm run dev`. For a fresh copy, run the following commands.
 
@@ -17,6 +17,18 @@ npm run dev
 Open [http://127.0.0.1:8080](http://127.0.0.1:8080) in a modern browser. Press **Control+C** in the terminal to stop the server.
 
 If you only have Python 3, run `python3 -m http.server 8080 --bind 127.0.0.1 --directory dist` in the project root. To host the website, serve the contents of `dist` from a static web server.
+
+## Photo Studio
+
+Open [Photo Studio](http://127.0.0.1:8080/studio.html) directly or choose **My pieces → Photo Studio** in the wardrobe. Processing uses your browser. No model service or account is required for local use.
+
+1. Choose a sample or upload a front photo. Lay one item flat on a plain, contrasting background. Leave clear space around it and between the sleeves and body. Transparent PNGs also work. If you have a back photo, match the angle and pose of the first photo.
+2. Select **Edit cutout** to adjust background removal. Erase unwanted areas and restore missing fabric, then apply the edit. Loading a new front clears the previous back.
+3. Choose the type and enter the full visible length in centimeters. Adjust **Depth** and **Folds**, orbit the piece or switch to **Mesh** to inspect the geometry.
+4. Select **Add to wardrobe** to store the piece in IndexedDB for the current browser and site. In **My pieces**, select **Try on in Outfits** for tops, dresses, trousers or bags. Other objects can be viewed, rotated and exported from the gallery. Personal pieces are excluded from prices and sharing links.
+5. **Save .forma** stores the cutout images and reconstruction settings. Import this file in either page to move a piece between devices, the hosted site and localhost. **Export GLB** saves a textured glTF 2.0 model in meters for other 3D software. The GLB is a static mesh. The interactive fitting rig runs inside FORMA.
+
+Photo Studio triangulates the outline and openings, builds rounded surfaces from distance to the edges and maps a texture onto the two connected sides. A single photo supplies material tones for an estimated back. Even with a rear photo, depth, unseen details, sleeve location and drape remain estimates. A clear product photo works better than a busy background, a person wearing the item or a mirror selfie. This tool cannot measure your body or guarantee fit.
 
 ## Explore the wardrobe
 
@@ -56,7 +68,7 @@ The garment surfaces use a shared triangulated silhouette, separate front and re
 
 Run `npm test` for the catalog, geometry and scene tests. After `npm install`, run `npm run test:ui` for the outfit editor test covering control identity, keyboard focus, scroll, zoom and saved measurements. They cover all 52 pieces, six viewport sizes, tap targets, camera bounds, pinch zoom, animated fittings, watch hands, outfit swaps and the original saved item indices. They run without a browser or GPU. Browser checks are separate from these tests. For release testing, check a phone-width and desktop view, check the same jacket across presets, switch to a dress, then verify linked looks, movement and camera stability. Hardware and screen resolution affect frame rate.
 
-To build a single HTML file, run `npm install` followed by `npm run offline`. Open `Forma-V6.html` directly in your browser. The generated file is excluded from Git.
+To build a single HTML file, run `npm run offline`. Open `Forma-V7.html` directly in a browser with import map support. Use **My pieces → Photo Studio** to switch between the two included pages. Some browsers restrict storage for local files. If that happens, use the local server or keep a .forma copy. The generated file is excluded from Git.
 
 The site uses vendored Three.js under its MIT license in `dist/vendor`. Catalog metadata and collection order live in `dist/collection.js`. The baked surfaces indexed by `dist/shapes.js` correspond to local textures in `dist/assets`. To regenerate the geometry after a texture change, install NumPy, SciPy and OpenCV in a Python environment and run `python3 scripts/garments.py` from the repository root. The site runs directly from the checked-in assets.
 
@@ -64,7 +76,10 @@ The site uses vendored Three.js under its MIT license in `dist/vendor`. Catalog 
 | --- | --- |
 | rail.js | Clothing, track mechanisms, camera, gestures and animation loop |
 | displays.js | Turntables and watch displays |
-| sneakers.js, watches.js | Procedural 3D models |
+| sneakers.js, watches.js, hats.js | Procedural 3D models |
+| photo.js, reconstruct.js, glb.js | Photo editing, mesh generation and glTF export |
+| pieces.js, personal.js, turntable.js | Local library, file transfer and 3D previews |
+| wear.js | Attaching local photo models to the mannequin |
 | mannequin.js, tailor.js, figure.js | Shape profiles, garment fitting and pose |
 | drape.js, studio.js | Constrained cloth motion, contact shadows and lighting |
 | scans.js | Optional shoe scan gallery |

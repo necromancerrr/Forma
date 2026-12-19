@@ -1,5 +1,5 @@
-import {shoes} from './sneakers.js?v=6'
-import {timepieces} from './watches.js?v=6'
+import {shoes} from './sneakers.js?v=7'
+import {timepieces} from './watches.js?v=7'
 const data = [
 [0,"Saint Laurent","Leather Bomber Jacket",4850,"Black","Jackets","Lambskin leather","Relaxed","Supple black leather gathers at a ribbed waist. The broad collar and dropped shoulders give this flight jacket a rounded profile."],
 [2,"Loro Piana","Suede Field Jacket",6250,"Tobacco","Jackets","Calf suede","Regular","A short field jacket in soft tobacco suede. Two square pockets sit low on the front, balancing the pointed collar."],
@@ -79,3 +79,13 @@ export const groups=rooms.map((_,r)=>{
 })
 export const zipper=id=>[0,4,7,12,21].includes(id)
 export const part=p=>p.id>=46?'Watch':p.id>=40?'Shoes':p.id>=36?'Bottom':p.id>=32?'Hat':p.id>=28?'Bag':p.id>=24?'Socks':'Top'
+
+// Keep local scans out of the priced catalogue and shared look codes.
+export const wardrobeItems=items.slice()
+export function registerPiece(record){
+ const type={top:[5,'Jackets',0],dress:[14,'Dresses',1],bottom:[37,'Trousers',0],bag:[29,'Bags',2]}[record.kind]
+ if(!type)return
+ const [id,category,room]=type,i=100+record.key
+ wardrobeItems[i]={i,id,category,room,name:record.name,brand:'My piece',price:0,src:record.front,sizes:['Original'],record}
+ return i
+}

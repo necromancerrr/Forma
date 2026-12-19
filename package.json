@@ -1,9 +1,9 @@
 {
   "name": "forma",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "private": true,
   "type": "module",
-  "description": "An interactive designer wardrobe and an outfit studio, built with Three.js",
+  "description": "An interactive designer wardrobe and a photo-to-3D studio, built with Three.js",
   "scripts": {
     "dev": "python3 -m http.server 8080 --bind 127.0.0.1 --directory dist",
     "test": "node --test tests/*.test.mjs",
@@ -11,7 +11,6 @@
     "offline": "node scripts/offline.mjs"
   },
   "devDependencies": {
-    "esbuild": "0.25.10",
     "jsdom": "20.0.3"
   }
 }
